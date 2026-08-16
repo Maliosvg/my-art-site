@@ -1,0 +1,400 @@
+<!-- FLCL Memorial: Full-screen ambient effects only (no photo/mosaic) -->
+<!-- All rendering happens on a single fixed viewport canvas attached to document.body -->
+<canvas id="flcl-memorial-canvas"></canvas>
+
+<style>
+#flcl-memorial-canvas {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+</style>
+
+<script>
+(function() {
+    function initFLCLMemorial() {
+        const cvs = document.getElementById('flcl-memorial-canvas');
+        if (!cvs) return;
+
+        // Move canvas directly to document.body to prevent parent container transforms
+        // (like swup-container or main#content animations) from creating a local containing block
+        // and offsetting/cropping position:fixed.
+        if (cvs.parentElement !== document.body) {
+            document.body.appendChild(cvs);
+        }
+
+        const ctx = cvs.getContext('2d');
+
+        let W, H, dpr;
+        let drops = [];
+        let btmFlowers = [];
+        let bgFlowers = [];
+        let animId = null;
+
+        // ─── Sprite cache (pre-rendered offscreen canvases) ───
+        let bgBlossomSprites = {};   // keyed by "sz"
+        let groundFlowerSprites = {}; // keyed by "pet"
+
+        function isLight() {
+            return document.body.classList.contains('light') ||
+                   document.documentElement.getAttribute('data-theme') === 'light';
+        }
+
+        // ─── Pre-render a big blossom sprite to an offscreen canvas ───
+        function makeBgBlossomSprite(sz, light) {
+            var pad = sz * 0.52;
+            var dim = Math.ceil(sz + pad * 2);
+            var oc = document.createElement('canvas');
+            oc.width = dim;
+            oc.height = dim;
+            var c = oc.getContext('2d');
+            var cx = dim / 2, cy = dim / 2;
+
+            var pLen = sz * 0.44;
+            var pWid = sz * 0.2;
+            var petals = 8;
+            var fill = light ? 'rgba(30,35,50,0.95)' : 'rgba(255,255,255,0.95)';
+            var inner = light ? 'rgba(50,60,80,0.8)' : 'rgba(235,245,255,0.85)';
+
+            c.translate(cx, cy);
+
+            // Outer 8 petals
+            for (var i = 0; i < petals; i++) {
+                c.save();
+                c.rotate((i / petals) * Math.PI * 2);
+                c.beginPath();
+                c.moveTo(0, 0);
+                c.bezierCurveTo(-pWid * 1.1, -pLen * 0.35, -pWid * 0.7, -pLen * 1.02, 0, -pLen);
+                c.bezierCurveTo(pWid * 0.7, -pLen * 1.02, pWid * 1.1, -pLen * 0.35, 0, 0);
+                c.fillStyle = fill;
+                c.fill();
+                c.restore();
+            }
+            // Inner 8 petals
+            for (var i = 0; i < petals; i++) {
+                c.save();
+                c.rotate(((i + 0.5) / petals) * Math.PI * 2);
+                c.beginPath();
+                c.moveTo(0, 0);
+                c.bezierCurveTo(-pWid * 0.8, -pLen * 0.3, -pWid * 0.5, -pLen * 0.72, 0, -pLen * 0.7);
+                c.bezierCurveTo(pWid * 0.5, -pLen * 0.72, pWid * 0.8, -pLen * 0.3, 0, 0);
+                c.fillStyle = inner;
+                c.fill();
+                c.restore();
+            }
+
+            // Center core
+            var coreR = sz * 0.09;
+            c.beginPath();
+            c.arc(0, 0, coreR, 0, Math.PI * 2);
+            c.fillStyle = light ? '#2563eb' : '#4a9eda';
+            c.fill();
+
+            // Stamen lines
+            c.globalAlpha = 0.7;
+            for (var j = 0; j < 8; j++) {
+                c.save();
+                c.rotate((j / 8) * Math.PI * 2);
+                c.beginPath();
+                c.moveTo(0, -coreR);
+                c.lineTo(0, -coreR - pLen * 0.22);
+                c.strokeStyle = light ? 'rgba(37,99,235,0.7)' : 'rgba(74,158,218,0.7)';
+                c.lineWidth = Math.max(1, sz * 0.008);
+                c.stroke();
+                c.beginPath();
+                c.arc(0, -coreR - pLen * 0.24, Math.max(2, sz * 0.018), 0, Math.PI * 2);
+                c.fillStyle = light ? '#1d4ed8' : '#93c5fd';
+                c.fill();
+                c.restore();
+            }
+
+            return { canvas: oc, cx: cx, cy: cy };
+        }
+
+        // ─── Pre-render a ground flower head sprite ───
+        function makeGroundFlowerSprite(sz, pet, light) {
+            var pad = sz * 0.7;
+            var dim = Math.ceil(sz + pad * 2);
+            var oc = document.createElement('canvas');
+            oc.width = dim;
+            oc.height = dim;
+            var c = oc.getContext('2d');
+            var cx = dim / 2, cy = dim / 2;
+
+            var petC = light ? 'rgba(18,20,28,1)' : 'rgba(255,255,255,1)';
+            var coreC = light ? 'rgba(37,99,235,0.85)' : 'rgba(74,158,218,0.85)';
+
+            c.translate(cx, cy);
+            for (var i = 0; i < pet; i++) {
+                c.save();
+                c.rotate((i / pet) * Math.PI * 2);
+                c.beginPath();
+                c.ellipse(0, -sz * 0.45, sz * 0.2, sz * 0.45, 0, 0, Math.PI * 2);
+                c.fillStyle = petC;
+                c.fill();
+                c.restore();
+            }
+            c.beginPath();
+            c.arc(0, 0, sz * 0.15, 0, Math.PI * 2);
+            c.fillStyle = coreC;
+            c.fill();
+
+            return { canvas: oc, cx: cx, cy: cy };
+        }
+
+        // ─── Build sprite caches for current theme ───
+        var cachedTheme = null;
+        function rebuildSprites(light) {
+            var themeKey = light ? 'l' : 'd';
+            if (cachedTheme === themeKey) return;
+            cachedTheme = themeKey;
+            bgBlossomSprites = {};
+            groundFlowerSprites = {};
+
+            // Pre-render bg blossom sprites (deduplicate by size)
+            var bgSizes = {};
+            for (var i = 0; i < bgFlowers.length; i++) bgSizes[bgFlowers[i].sz] = true;
+            for (var sz in bgSizes) {
+                bgBlossomSprites[sz] = makeBgBlossomSprite(parseInt(sz), light);
+            }
+
+            // Pre-render ground flower sprites
+            groundFlowerSprites[5] = makeGroundFlowerSprite(30, 5, light);
+            groundFlowerSprites[6] = makeGroundFlowerSprite(30, 6, light);
+        }
+
+        // ─── Resize ───
+        function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth;
+            H = window.innerHeight;
+            cvs.width = W * dpr;
+            cvs.height = H * dpr;
+            cvs.style.width = W + 'px';
+            cvs.style.height = H + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            cachedTheme = null; // force sprite rebuild
+            initRain();
+            initBottomFlowerSea();
+            initBgFlowers();
+        }
+
+        // ─── Rain ───
+        function initRain() {
+            drops = [];
+            var n = Math.min(60, Math.floor(W / 18));
+            for (var i = 0; i < n; i++) {
+                drops.push({
+                    x: Math.random() * W,
+                    y: Math.random() * H,
+                    len: 12 + Math.random() * 20,
+                    spd: 400 + Math.random() * 500,
+                    op: 0.15 + Math.random() * 0.35,
+                    sl: -0.7 + Math.random() * 0.25
+                });
+            }
+        }
+
+        // ─── Bottom Flower Sea (pinned to viewport bottom, true 100vw) ───
+        function initBottomFlowerSea() {
+            btmFlowers = [];
+            var layers = [
+                { n: Math.floor(W / 24) + 12, szMin: 12, szMax: 20, stMin: 35, stMax: 55, op: 0.4 },
+                { n: Math.floor(W / 30) + 12, szMin: 18, szMax: 28, stMin: 48, stMax: 78, op: 0.6 },
+                { n: Math.floor(W / 36) + 12, szMin: 26, szMax: 40, stMin: 68, stMax: 108, op: 0.85 }
+            ];
+            for (var li = 0; li < layers.length; li++) {
+                var L = layers[li];
+                for (var i = 0; i < L.n; i++) {
+                    var t = (i + Math.random() * 0.6 - 0.3) / (L.n - 1);
+                    btmFlowers.push({
+                        x: t * (W + 80) - 40,
+                        sz: L.szMin + Math.random() * (L.szMax - L.szMin),
+                        st: L.stMin + Math.random() * (L.stMax - L.stMin),
+                        op: L.op,
+                        spd: (0.001 + Math.random() * 0.0008) * (1 + li * 0.25),
+                        ph: Math.random() * Math.PI * 2,
+                        pet: 5 + (Math.random() > 0.5 ? 1 : 0),
+                        li: li
+                    });
+                }
+            }
+        }
+
+        // ─── Giant Background Blossoms (spread across full 100vw viewport) ───
+        function initBgFlowers() {
+            bgFlowers = [];
+            var defs = [
+                // Far-left (along left margin / sidebar border)
+                { xr: 0.06,  yr: 0.08, sz: 250, op: 0.88 },
+                { xr: 0.09,  yr: 0.42, sz: 310, op: 0.92 },
+                { xr: 0.05,  yr: 0.76, sz: 270, op: 0.85 },
+                // Left-center
+                { xr: 0.24,  yr: 0.16, sz: 230, op: 0.80 },
+                { xr: 0.27,  yr: 0.56, sz: 290, op: 0.88 },
+                { xr: 0.20,  yr: 0.86, sz: 210, op: 0.78 },
+                // Center
+                { xr: 0.44,  yr: 0.08, sz: 260, op: 0.82 },
+                { xr: 0.49,  yr: 0.48, sz: 280, op: 0.86 },
+                { xr: 0.41,  yr: 0.80, sz: 240, op: 0.80 },
+                // Right-center
+                { xr: 0.66,  yr: 0.20, sz: 300, op: 0.88 },
+                { xr: 0.69,  yr: 0.64, sz: 260, op: 0.84 },
+                // Far-right
+                { xr: 0.86,  yr: 0.06, sz: 320, op: 0.90 },
+                { xr: 0.89,  yr: 0.42, sz: 330, op: 0.92 },
+                { xr: 0.83,  yr: 0.72, sz: 290, op: 0.86 },
+                { xr: 0.93,  yr: 0.90, sz: 240, op: 0.80 }
+            ];
+            for (var i = 0; i < defs.length; i++) {
+                var d = defs[i];
+                bgFlowers.push({
+                    x: d.xr * W,
+                    y: d.yr * H,
+                    sz: d.sz,
+                    op: d.op,
+                    rot: (Math.random() - 0.5) * 0.4,
+                    breathSpd: 0.0005 + Math.random() * 0.0003,
+                    breathPh: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        // ─── Draw: Bg blossom via cached sprite ───
+        function drawBgBlossom(f, now) {
+            var sprite = bgBlossomSprites[f.sz];
+            if (!sprite) return;
+            var breath = 1 + Math.sin(now * f.breathSpd + f.breathPh) * 0.03;
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            ctx.rotate(f.rot);
+            ctx.scale(breath, breath);
+            ctx.globalAlpha = f.op;
+            ctx.drawImage(sprite.canvas, -sprite.cx, -sprite.cy);
+            ctx.restore();
+        }
+
+        // ─── Draw: Ground flower via cached sprite ───
+        function drawGroundFlower(f, now, light) {
+            ctx.save();
+            ctx.translate(f.x, H + 2);
+
+            var sway = Math.sin(now * f.spd + f.ph);
+            var stemC = light ? 'rgba(25,30,40,' + (f.op * 0.35) + ')' : 'rgba(200,220,240,' + (f.op * 0.35) + ')';
+
+            // Stem
+            var tx = sway * f.st * 0.15;
+            var ty = -f.st;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(sway * f.st * 0.05, -f.st * 0.5, tx, ty);
+            ctx.strokeStyle = stemC;
+            ctx.lineWidth = Math.max(0.8, f.sz * 0.05);
+            ctx.stroke();
+
+            // Flower head via sprite
+            var sprite = groundFlowerSprites[f.pet];
+            if (sprite) {
+                ctx.translate(tx, ty);
+                ctx.rotate(sway * 0.15);
+                var scale = f.sz / 30; // sprites drawn at reference sz=30
+                ctx.globalAlpha = f.op;
+                ctx.drawImage(sprite.canvas,
+                    -sprite.cx * scale, -sprite.cy * scale,
+                    sprite.canvas.width * scale, sprite.canvas.height * scale);
+            }
+
+            ctx.restore();
+        }
+
+        // ─── Main Loop ───
+        var lastT = performance.now();
+
+        function loop(now) {
+            var dt = Math.min((now - lastT) / 1000, 0.1);
+            lastT = now;
+            ctx.clearRect(0, 0, W, H);
+
+            var light = isLight();
+            rebuildSprites(light);
+
+            var rainRGB = light ? '20,25,35' : '235,245,255';
+
+            // 1) Background blossoms (sprite-based)
+            for (var i = 0; i < bgFlowers.length; i++) {
+                drawBgBlossom(bgFlowers[i], now);
+            }
+
+            // 2) Rain — batched by opacity groups
+            var rainGroups = {};
+            for (var i = 0; i < drops.length; i++) {
+                var d = drops[i];
+                d.y += d.spd * dt;
+                d.x += d.sl * d.spd * dt * 0.18;
+                if (d.y > H) { d.y = -20 - Math.random() * 40; d.x = Math.random() * W; }
+                var opKey = (d.op * 10 | 0);
+                if (!rainGroups[opKey]) rainGroups[opKey] = { op: d.op, items: [] };
+                rainGroups[opKey].items.push(d);
+            }
+            ctx.lineWidth = 1;
+            for (var key in rainGroups) {
+                var g = rainGroups[key];
+                ctx.strokeStyle = 'rgba(' + rainRGB + ',' + g.op + ')';
+                ctx.beginPath();
+                for (var j = 0; j < g.items.length; j++) {
+                    var d = g.items[j];
+                    ctx.moveTo(d.x, d.y);
+                    ctx.lineTo(d.x + d.sl * 4, d.y + d.len);
+                }
+                ctx.stroke();
+            }
+
+            // 3) Bottom flower sea (sprite-based)
+            for (var i = 0; i < btmFlowers.length; i++) {
+                drawGroundFlower(btmFlowers[i], now, light);
+            }
+
+            animId = requestAnimationFrame(loop);
+        }
+
+        resize();
+        animId = requestAnimationFrame(loop);
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('theme-change-ready', function() {
+            cachedTheme = null; // force sprite rebuild on theme change
+        });
+
+        // Pause when tab is hidden
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                if (animId) { cancelAnimationFrame(animId); animId = null; }
+            } else {
+                if (!animId) { lastT = performance.now(); animId = requestAnimationFrame(loop); }
+            }
+        });
+
+        // Swup cleanup: remove canvas from body & stop animation loop
+        if (window.swup && window.swup.hooks) {
+            window.swup.hooks.before('content:replace', function() {
+                if (animId) { cancelAnimationFrame(animId); animId = null; }
+                const memCvs = document.getElementById('flcl-memorial-canvas');
+                if (memCvs) memCvs.remove();
+            });
+        }
+    }
+
+    window.initFLCLFeature = initFLCLMemorial;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initFLCLMemorial);
+    } else {
+        initFLCLMemorial();
+    }
+})();
+</script>

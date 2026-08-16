@@ -1,57 +1,132 @@
 /**
- * Intro Splash Animation — Butterflies + Code Typing + Spiral Converge + Iris Reveal
+ * Intro Splash Animation — Completely Rewritten Engine
+ * Offscreen Sprite Rendering + Delta-Time Physics + Strict State Machine
  */
 (function () {
-  var introCanvas = document.getElementById('intro-canvas');
+  const introCanvas = document.getElementById('intro-canvas');
   if (!introCanvas || sessionStorage.getItem('introPlayed')) {
       if (introCanvas) introCanvas.remove();
-      document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(function(el) {
-          el.style.opacity = '1';
-      });
+      let hideStyle = document.getElementById('intro-hide-style');
+      if (hideStyle) hideStyle.remove();
+      document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(el => el.style.opacity = '1');
+      window.dispatchEvent(new CustomEvent('intro-finished'));
       return;
   }
   sessionStorage.setItem('introPlayed', 'true');
+  introCanvas.style.willChange = 'transform, opacity'; 
 
-  var ctx = introCanvas.getContext('2d');
-  var W, H, dpr;
+  const ctx = introCanvas.getContext('2d'); 
+  let W, H, dpr, cx, cy;
+  let isMobile = false;
 
-  // --- Theme ---
+  // --- Theme Colors ---
   function isDark() {
-    var pref = localStorage.getItem('theme-preference');
-    return pref !== 'light';
+    return localStorage.getItem('theme-preference') !== 'light';
   }
+  let dark = isDark();
+  let c = {
+    bg: dark ? '#0a0b10' : '#ffffff',
+    fg: dark ? '#ffffff' : '#000000',
+    fgCode: dark ? 'rgba(140,200,255,1.0)' : 'rgba(30,60,120,0.9)',
+    fgCodeDim: dark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.55)',
+    dot: dark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.65)',
+    butterfly: dark ? 'rgba(255,255,255,1)' : 'rgba(0,0,0,1)', 
+    glow: 'rgba(74, 158, 218, 0.8)'
+  };
 
-  function colors() {
-    var dark = isDark();
-    return {
-      bg: dark ? '#0a0b10' : '#ffffff',
-      fg: dark ? '#ffffff' : '#000000',
-      fgSoft: dark ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.75)',
-      fgCode: dark ? 'rgba(140,200,255,1.0)' : 'rgba(30,60,120,0.9)',
-      fgCodeDim: dark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.55)',
-      dot: dark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.65)',
-      butterfly: dark ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.85)',
-      glow: 'rgba(74, 158, 218, 0.8)',
-      centerDot: dark ? '#ffffff' : '#000000',
-    };
-  }
-
-  // --- Resize ---
   function resize() {
     dpr = window.devicePixelRatio || 1;
     W = window.innerWidth;
     H = window.innerHeight;
+    isMobile = W < 820;
     introCanvas.width = W * dpr;
     introCanvas.height = H * dpr;
     introCanvas.style.width = W + 'px';
     introCanvas.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
   }
   resize();
   window.addEventListener('resize', resize);
 
-  // --- Code Lines ---
-  var codeLines = [
+  // --- Pre-render Offscreen Sprite ---
+  const spriteSize = 250;
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = spriteSize * 2; 
+  offCanvas.height = spriteSize;
+  const octx = offCanvas.getContext('2d');
+  
+  function drawSprite() {
+    const s = 100; 
+    octx.clearRect(0, 0, offCanvas.width, offCanvas.height);
+    octx.fillStyle = c.butterfly;
+
+    octx.save(); octx.translate(125, 125); octx.beginPath();
+    octx.moveTo(0, 0); octx.bezierCurveTo(-s * 0.6, -s * 0.8, -s * 1.1, -s * 0.5, -s * 0.4, -s * 0.05); octx.bezierCurveTo(-s * 0.3, s * 0.05, 0, 0, 0, 0);
+    octx.moveTo(0, 0); octx.bezierCurveTo(-s * 0.5, s * 0.3, -s * 0.9, s * 0.7, -s * 0.3, s * 0.35); octx.bezierCurveTo(-s * 0.1, s * 0.15, 0, s * 0.05, 0, 0);
+    octx.fill(); octx.beginPath(); octx.ellipse(0, 0, s * 0.04, s * 0.25, 0, 0, Math.PI * 2); octx.fill(); octx.restore();
+
+    octx.save(); octx.translate(375, 125); octx.beginPath();
+    octx.moveTo(0, 0); octx.bezierCurveTo(s * 0.6, -s * 0.8, s * 1.1, -s * 0.5, s * 0.4, -s * 0.05); octx.bezierCurveTo(s * 0.3, s * 0.05, 0, 0, 0, 0);
+    octx.moveTo(0, 0); octx.bezierCurveTo(s * 0.5, s * 0.3, s * 0.9, s * 0.7, s * 0.3, s * 0.35); octx.bezierCurveTo(s * 0.1, s * 0.15, 0, s * 0.05, 0, 0);
+    octx.fill(); octx.beginPath(); octx.ellipse(0, 0, s * 0.04, s * 0.25, 0, 0, Math.PI * 2); octx.fill(); octx.restore();
+  }
+  drawSprite();
+
+  // --- Giant Swarm Generation ---
+  const butterflies = [];
+  const BUTTERFLY_COUNT = isMobile ? 50 : 120; 
+  
+  function initButterflies() {
+    for (let i = 0; i < BUTTERFLY_COUNT; i++) {
+      let size = 20 + Math.random() * 50;
+      if (Math.random() < 0.1) size *= 2.5; 
+      
+      let edge = Math.floor(Math.random() * 4);
+      let x, y, vx, vy;
+      let speed = 150 + Math.random() * 200; 
+      let margin = size + 100;
+      
+      if (edge === 0) { x = -margin; y = Math.random() * H; vx = speed; vy = (Math.random() - 0.5) * speed; }
+      else if (edge === 1) { x = W + margin; y = Math.random() * H; vx = -speed; vy = (Math.random() - 0.5) * speed; }
+      else if (edge === 2) { x = Math.random() * W; y = -margin; vx = (Math.random() - 0.5) * speed; vy = speed; }
+      else { x = Math.random() * W; y = H + margin; vx = (Math.random() - 0.5) * speed; vy = -speed; }
+
+      butterflies.push({
+        x, y, origSize: size, size, vx, vy,
+        wingPhase: Math.random() * Math.PI * 2,
+        wingSpeed: 6 + Math.random() * 6, 
+        rotation: Math.atan2(vy, vx), 
+        opacity: 0.7 + Math.random() * 0.3,
+        angularV: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5),
+        baseVy: vy // store base velocity for organic wave
+      });
+    }
+  }
+
+  const dots = [];
+  const DOT_COUNT = isMobile ? 100 : 250; 
+  function initDots() {
+    for (let i = 0; i < DOT_COUNT; i++) {
+      let r = 3 + Math.random() * 12;
+      if (Math.random() < 0.05) r = 35 + Math.random() * 15;
+      
+      let edge = Math.floor(Math.random() * 4);
+      let x, y, vx, vy;
+      let speed = 150 + Math.random() * 250; 
+      let margin = r + 100;
+      
+      if (edge === 0) { x = -margin; y = Math.random() * H; vx = speed; vy = (Math.random() - 0.5) * speed; }
+      else if (edge === 1) { x = W + margin; y = Math.random() * H; vx = -speed; vy = (Math.random() - 0.5) * speed; }
+      else if (edge === 2) { x = Math.random() * W; y = -margin; vx = (Math.random() - 0.5) * speed; vy = speed; }
+      else { x = Math.random() * W; y = H + margin; vx = (Math.random() - 0.5) * speed; vy = -speed; }
+
+      dots.push({ x, y, origR: r, r, vx, vy, baseVy: vy, opacity: 0.5 + Math.random() * 0.5 });
+    }
+  }
+
+  const codeLines = [
     'Reboot: The command started running but',
     'no known instruction set was found. The',
     'instruction set appears to be missing',
@@ -61,480 +136,373 @@
     'Instruction set not found.',
     'Unable to continue operation.',
     'Please try again later.',
-    '',
-    'Reboot: The command started running but',
-    'no known instruction set was found. The',
-    'instruction set appears to be missing',
-    'or corrupted. Please try again later.',
-    '',
-    '17:58:47 Error: "%(0)>(455655665[-[]::3:"',
-    'Instruction set not found.',
-    'Unable to continue operation.',
-    'Please try again later.',
-    '',
-    'Reboot: The command started running but',
-    'no known instruction set was found. The',
-    ' instruction set appears to be missing',
-    '  or corrupted. Please try again later.',
-    '',
-    'Warning\u26A0, the library has disappeared',
   ];
 
-  // --- Code Typing State ---
-  var codeTyped = [];
-  var codeCurrentLine = 0;
-  var codeCurrentChar = 0;
-  var codeLastCharTime = 0;
-  var CODE_CHAR_INTERVAL = 16;
-  var CODE_LINE_PAUSE = 60;
-  var codeLineStartTime = 0;
-  var codeScrollOffset = 0;
+  let startTime = 0;
+  let lastTime = 0;
+  let phase = 0; 
 
-  // --- Butterfly System ---
-  var butterflies = [];
-  var BUTTERFLY_COUNT = window.innerWidth < 820 ? 30 : 80;
+  function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 
-  function createButterfly() {
-    // Mix of sizes: mostly 20-80, some giants
-    var rand = Math.random();
-    var size;
-    if (rand < 0.08) {
-      size = 100 + Math.random() * 40; // 8% giants
-    } else if (rand < 0.3) {
-      size = 50 + Math.random() * 30; // 22% large
-    } else {
-      size = 20 + Math.random() * 30; // 70% normal
-    }
-    return {
-      x: -size - Math.random() * W * 0.4,
-      y: Math.random() * H,
-      size: size,
-      vx: 2.5 + Math.random() * 4.0,
-      vy: (Math.random() - 0.5) * 2.0,
-      wingPhase: Math.random() * Math.PI * 2,
-      wingSpeed: 3 + Math.random() * 4,
-      rotation: (Math.random() - 0.5) * 0.5,
-      opacity: 0.6 + Math.random() * 0.4,
-      origSize: 0,
-      angularV: (Math.random() > 0.5 ? 1 : -1) * (0.01 + Math.random() * 0.02),
-    };
-  }
-
-  function initButterflies() {
-    butterflies = [];
-    for (var i = 0; i < BUTTERFLY_COUNT; i++) {
-      var b = createButterfly();
-      b.origSize = b.size;
-      butterflies.push(b);
-    }
-  }
-
-  function drawButterfly(b, timestamp, c, sizeOverride) {
-    var wingAngle = Math.sin(timestamp * 0.001 * b.wingSpeed + b.wingPhase) * 0.7;
-
-    ctx.save();
-    ctx.translate(b.x, b.y);
-    ctx.rotate(b.rotation);
-    ctx.globalAlpha = b.opacity;
-
-    var s = sizeOverride || b.size;
-    ctx.fillStyle = c.butterfly;
-
-    // Left wing
-    ctx.save();
-    ctx.scale(Math.cos(wingAngle), 1);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-s * 0.6, -s * 0.8, -s * 1.1, -s * 0.5, -s * 0.4, -s * 0.05);
-    ctx.bezierCurveTo(-s * 0.3, s * 0.05, 0, 0, 0, 0);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-s * 0.5, s * 0.3, -s * 0.9, s * 0.7, -s * 0.3, s * 0.35);
-    ctx.bezierCurveTo(-s * 0.1, s * 0.15, 0, s * 0.05, 0, 0);
-    ctx.fill();
-    ctx.restore();
-
-    // Right wing
-    ctx.save();
-    ctx.scale(Math.cos(-wingAngle), 1);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(s * 0.6, -s * 0.8, s * 1.1, -s * 0.5, s * 0.4, -s * 0.05);
-    ctx.bezierCurveTo(s * 0.3, s * 0.05, 0, 0, 0, 0);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(s * 0.5, s * 0.3, s * 0.9, s * 0.7, s * 0.3, s * 0.35);
-    ctx.bezierCurveTo(s * 0.1, s * 0.15, 0, s * 0.05, 0, 0);
-    ctx.fill();
-    ctx.restore();
-
-    // Body
-    ctx.beginPath();
-    ctx.ellipse(0, 0, s * 0.04, s * 0.25, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.globalAlpha = 1;
-    ctx.restore();
-  }
-
-  // --- Dot Particles ---
-  var dots = [];
-  var DOT_COUNT = window.innerWidth < 820 ? 60 : 180;
-
-  function createDot() {
-    var rand = Math.random();
-    var r;
-    if (rand < 0.05) {
-      r = 35 + Math.random() * 15; // 5% super large
-    } else if (rand < 0.2) {
-      r = 15 + Math.random() * 15; // 15% large
-    } else {
-      r = 3 + Math.random() * 12; // 80% normal
-    }
-    return {
-      x: -r - Math.random() * W * 0.5,
-      y: Math.random() * H,
-      r: r,
-      origR: r,
-      vx: 1.2 + Math.random() * 3.5,
-      vy: (Math.random() - 0.5) * 1.0,
-      opacity: 0.4 + Math.random() * 0.55,
-    };
-  }
-
-  function initDots() {
-    dots = [];
-    for (var i = 0; i < DOT_COUNT; i++) {
-      dots.push(createDot());
-    }
-  }
-
-  // --- Animation State ---
-  var startTime = 0;
-  var animRunning = true;
-
-  // --- Timeline ---
-  var T = {
-    codeEnd: 5500,
-    butterflyStart: 2000,
-    codePushStart: 2500,
-    codePushEnd: 5000,
-    fillStart: 5000,
-    slowDown: 5000,    // butterflies start slowing
-    slowEnd: 5500,     // butterflies fully stopped
-    spiralStart: 5500, // spiral convergence begins
-    spiralEnd: 7000,   // everything condensed to center
-    irisStart: 7000,   // iris bloom starts
-    irisEnd: 8500,     // iris fully open
-    fadeStart: 8500,   // fade out overlay
-    fadeEnd: 9000,     // done
-  };
-
-  function updateCode(timestamp, elapsed) {
-    if (codeCurrentLine >= codeLines.length) return;
-
-    if (elapsed - codeLastCharTime > CODE_CHAR_INTERVAL) {
-      var line = codeLines[codeCurrentLine];
-      if (codeCurrentChar === 0 && codeTyped.length <= codeCurrentLine) {
-        if (elapsed - codeLineStartTime < CODE_LINE_PAUSE && codeTyped.length > 0) return;
-        codeTyped.push({ text: '', charCount: 0 });
-      }
-
-      if (codeCurrentChar < line.length) {
-        codeTyped[codeCurrentLine].text = line.substring(0, codeCurrentChar + 1);
-        codeTyped[codeCurrentLine].charCount = codeCurrentChar + 1;
-        codeCurrentChar++;
-      } else {
-        codeCurrentLine++;
-        codeCurrentChar = 0;
-        codeLineStartTime = elapsed;
-      }
-      codeLastCharTime = elapsed;
-    }
-  }
-
-  function drawCode(timestamp, elapsed, pushOffset, c) {
-    var fontSize = W < 820 ? 11 : Math.max(15, Math.min(19, W * 0.014));
-    var lineHeight = fontSize * 1.65;
-    var startX = W * 0.52 + pushOffset;
-    var startY = 60;
-    var maxVisibleLines = Math.floor((H - 80) / lineHeight);
-
+  function drawCodeLines(charLimit = 99999) {
+    let fontSize = isMobile ? 12 : Math.max(15, Math.min(22, W * 0.016));
+    let lineHeight = fontSize * 1.6;
     ctx.font = '400 ' + fontSize + 'px "JetBrains Mono", "Fira Code", "Courier New", monospace';
+    
+    let totalHeight = codeLines.length * lineHeight;
+    let startY = cy - totalHeight / 2;
 
-    if (codeTyped.length > maxVisibleLines) {
-      codeScrollOffset = (codeTyped.length - maxVisibleLines) * lineHeight;
-    }
-
-    for (var i = 0; i < codeTyped.length; i++) {
-      var y = startY + i * lineHeight - codeScrollOffset;
-      if (y < 20 || y > H - 20) continue;
-
-      var line = codeTyped[i].text;
-
-      if (line.indexOf('Reboot:') === 0 || line.indexOf('Warning') === 0) {
-        ctx.fillStyle = c.fgSoft;
-      } else if (line.indexOf('Error:') !== -1) {
-        ctx.fillStyle = c.fgCode;
-      } else {
-        ctx.fillStyle = c.fgCodeDim;
+    let currentChars = 0;
+    for (let i = 0; i < codeLines.length; i++) {
+      if (currentChars >= charLimit) break;
+      let line = codeLines[i];
+      let needed = charLimit - currentChars;
+      
+      let drawLine = line;
+      if (line.length > needed) {
+         drawLine = line.substring(0, needed);
       }
+      currentChars += drawLine.length;
 
-      ctx.fillText(line, startX, y);
-    }
+      let y = startY + i * lineHeight;
+      let textWidth = ctx.measureText(drawLine).width;
+      let startX = cx - textWidth / 2; 
 
-    // Blinking cursor
-    if (codeCurrentLine < codeLines.length && Math.floor(timestamp / 500) % 2 === 0) {
-      var curLine = codeTyped[codeTyped.length - 1];
-      if (curLine) {
-        var curY = startY + (codeTyped.length - 1) * lineHeight - codeScrollOffset;
-        var curX = startX + ctx.measureText(curLine.text).width + 2;
-        ctx.fillStyle = c.fg;
-        ctx.fillRect(curX, curY - fontSize + 2, 2, fontSize);
-      }
+      ctx.fillStyle = drawLine.includes('Error:') ? c.fgCode : c.fgCodeDim;
+      ctx.fillText(drawLine, startX, y);
     }
   }
 
-  function drawDots(c) {
-    for (var i = 0; i < dots.length; i++) {
-      var d = dots[i];
-      if (d.opacity <= 0) continue;
-      ctx.beginPath();
-      ctx.arc(d.x, d.y, Math.max(d.r, 0.1), 0, Math.PI * 2);
-      ctx.fillStyle = c.dot;
-      ctx.globalAlpha = d.opacity;
-      ctx.fill();
-      ctx.globalAlpha = 1;
+  function drawTypingCode(elapsed) {
+    const totalChars = codeLines.join('').length;
+    let targetChars = Math.floor(Math.min(elapsed / 1500, 1) * totalChars);
+    drawCodeLines(targetChars);
+
+    if (elapsed < 4500 && Math.floor(elapsed / 150) % 2 === 0) {
+       let fontSize = isMobile ? 12 : Math.max(15, Math.min(22, W * 0.016));
+       let lineHeight = fontSize * 1.6;
+       let totalHeight = codeLines.length * lineHeight;
+       let startY = cy - totalHeight / 2;
+       
+       let currentChars = 0;
+       for (let i = 0; i < codeLines.length; i++) {
+         let line = codeLines[i];
+         let needed = targetChars - currentChars;
+         if (line.length >= needed) {
+            let drawLine = line.substring(0, needed);
+            let y = startY + i * lineHeight;
+            let textWidth = ctx.measureText(drawLine).width;
+            let startX = cx - textWidth / 2;
+            
+            ctx.fillStyle = c.fg;
+            ctx.fillRect(startX + textWidth + 4, y - fontSize + 2, 8, fontSize);
+            break;
+         }
+         currentChars += line.length;
+       }
     }
   }
 
-  // --- Easing ---
-  function easeInOutCubic(t) {
-    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-  }
-  function easeOutCubic(t) {
-    return 1 - Math.pow(1 - t, 3);
+  function drawVortexText(elapsed) {
+    let suckT = Math.min((elapsed - 4500) / 1000, 1);
+    let smoothSuck = easeInOutCubic(suckT);
+    
+    let maxRadius = 400; 
+    let ringWidth = 20;  
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - smoothSuck);
+    for (let r = 0; r < maxRadius; r += ringWidth) {
+        let falloff = Math.max(0, 1 - (r / maxRadius)); 
+        let twist = falloff * smoothSuck * Math.PI * 6; 
+        
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + ringWidth + 1.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy, r, 0, Math.PI * 2, true);
+        ctx.clip();
+        
+        ctx.translate(cx, cy);
+        ctx.rotate(twist);
+        let scaleDown = 1 - (smoothSuck * 0.9 * falloff); 
+        ctx.scale(scaleDown, scaleDown);
+        ctx.translate(-cx, -cy);
+        
+        drawCodeLines();
+        
+        ctx.restore();
+    }
+    ctx.restore();
   }
 
-  // --- Main Loop ---
+  // --- Animation Loop ---
   function animate(timestamp) {
-    if (!animRunning) return;
-
     if (!startTime) {
       startTime = timestamp;
+      lastTime = timestamp;
       initButterflies();
       initDots();
     }
+    
+    let dt = (timestamp - lastTime) / 1000; 
+    if (dt > 0.1) dt = 0.1; 
+    lastTime = timestamp;
+    let elapsed = timestamp - startTime;
 
-    var elapsed = timestamp - startTime;
-    var c = colors();
-    var cx = W / 2;
-    var cy = H / 2;
+    if (elapsed < 1500) phase = 0;
+    else if (elapsed < 4500) phase = 1;
+    else if (elapsed < 5500) phase = 2;
+    else if (elapsed < 6500) phase = 3;
+    else phase = 4;
 
     ctx.clearRect(0, 0, W, H);
+    
     ctx.fillStyle = c.bg;
     ctx.fillRect(0, 0, W, H);
 
-    // --- Update Code ---
-    if (elapsed < T.codeEnd) {
-      updateCode(timestamp, elapsed);
+    if (phase < 2) {
+      drawTypingCode(elapsed);
+    } else if (phase === 2) {
+      drawVortexText(elapsed);
     }
 
-    // --- Calculate push offset ---
-    var pushOffset = 0;
-    if (elapsed > T.codePushStart && elapsed < T.codePushEnd + 500) {
-      var pushProgress = Math.min((elapsed - T.codePushStart) / (T.codePushEnd - T.codePushStart), 1);
-      pushOffset = easeInOutCubic(pushProgress) * (W * 0.8);
-    } else if (elapsed >= T.codePushEnd + 500) {
-      pushOffset = W * 0.8;
-    }
+    if (phase === 1 || phase === 2) {
+      
+      let spiralT = 0;
+      if (phase === 2) {
+        spiralT = (elapsed - 4500) / 1000; 
+        spiralT = easeInOutCubic(spiralT); 
+      }
 
-    // --- Draw Code ---
-    if (elapsed < T.codePushEnd + 500) {
-      drawCode(timestamp, elapsed, pushOffset, c);
-    }
+      // --- Draw Dots ---
+      ctx.fillStyle = c.dot;
+      ctx.beginPath(); 
+      for (let i = 0; i < dots.length; i++) {
+        let d = dots[i];
+        if (d.opacity <= 0 || d.r <= 0) continue;
 
-    // --- Spiral convergence progress ---
-    var spiralT = 0;
-    if (elapsed >= T.spiralStart && elapsed < T.spiralEnd) {
-      spiralT = (elapsed - T.spiralStart) / (T.spiralEnd - T.spiralStart);
-      spiralT = easeInOutCubic(spiralT);
-    } else if (elapsed >= T.spiralEnd) {
-      spiralT = 1;
-    }
+        if (phase === 1) {
+          // Organic movement
+          let organicVy = Math.sin(elapsed * 0.002 + i) * 150;
+          let currentVy = d.baseVy + organicVy;
 
-    // --- Slow down factor ---
-    var speedMult = 1;
-    if (elapsed >= T.slowDown && elapsed < T.slowEnd) {
-      speedMult = 1 - (elapsed - T.slowDown) / (T.slowEnd - T.slowDown);
-    } else if (elapsed >= T.slowEnd) {
-      speedMult = 0;
-    }
+          // Smooth fluid obstacle avoidance instead of harsh bouncing
+          let dx = d.x - cx;
+          let dy = d.y - cy;
+          let dist = Math.hypot(dx, dy);
+          let avoidRadius = 320;
+          if (dist < avoidRadius && dist > 0) {
+            let force = Math.pow((avoidRadius - dist) / avoidRadius, 2) * 1200;
+            d.vx += (dx / dist) * force * dt;
+            currentVy += (dy / dist) * force * dt;
+          }
 
-    // --- Update & Draw Butterflies ---
-    var butterfliesActive = elapsed > T.butterflyStart;
-    var drawingElements = butterfliesActive && elapsed < T.irisEnd;
+          // Cap speed for smoothness
+          let speed = Math.hypot(d.vx, currentVy);
+          let maxSpeed = 350;
+          if (speed > maxSpeed) {
+             d.vx = (d.vx / speed) * maxSpeed;
+             currentVy = (currentVy / speed) * maxSpeed;
+          }
 
-    if (drawingElements) {
-      var targetCount = elapsed < T.fillStart
-        ? Math.floor(BUTTERFLY_COUNT * Math.min((elapsed - T.butterflyStart) / 3000, 1))
-        : BUTTERFLY_COUNT;
-
-      for (var i = 0; i < butterflies.length && i < targetCount; i++) {
-        var b = butterflies[i];
-
-        if (spiralT > 0 && spiralT < 1) {
-          // Fluid vortex: angular velocity increases as elements get closer
-          var dx = cx - b.x;
-          var dy = cy - b.y;
-          var dist = Math.sqrt(dx * dx + dy * dy);
+          d.x += d.vx * dt;
+          d.y += currentVy * dt;
           
-          // Radial pull: stronger as spiralT grows
-          var pullStrength = spiralT * spiralT * 0.06;
-          b.x += dx * pullStrength;
-          b.y += dy * pullStrength;
+          let m = d.r + 50;
+          if (d.x < -m) { d.x = W + m; d.y = Math.random() * H; }
+          if (d.x > W + m) { d.x = -m; d.y = Math.random() * H; }
+          if (d.y < -m) { d.y = H + m; d.x = Math.random() * W; }
+          if (d.y > H + m) { d.y = -m; d.x = Math.random() * W; }
+
+        } else if (phase === 2) {
+          let dx = d.x - cx;
+          let dy = d.y - cy;
+          let radius = Math.hypot(dx, dy);
+          let angle = Math.atan2(dy, dx);
           
-          // Tangential rotation: faster when closer to center (like a real vortex)
-          var tangentSpeed = (0.02 + spiralT * 0.04) * (1 + 200 / (dist + 50));
-          var angle = Math.atan2(dy, dx);
-          b.x += Math.cos(angle + Math.PI * 0.5) * dist * tangentSpeed * b.angularV / Math.abs(b.angularV);
-          b.y += Math.sin(angle + Math.PI * 0.5) * dist * tangentSpeed * b.angularV / Math.abs(b.angularV);
+          let suckSpeed = (50 + spiralT * 1000) * dt; 
+          let spinSpeed = (2 + spiralT * 15) * dt; 
+          let dir = (i % 2 === 0) ? 1 : -1;
           
-          // Shrink smoothly
-          b.size = b.origSize * Math.max(0.05, 1 - spiralT * spiralT * 0.95);
-          b.opacity = Math.max(0.05, b.opacity * 0.997);
-          b.rotation += tangentSpeed * 0.5;
-        } else if (spiralT >= 1) {
-          continue;
-        } else {
-          // Normal movement — faster horizontal
-          b.x += b.vx * speedMult;
-          if (elapsed >= T.fillStart && b.x > W + b.size) b.x = -b.size;
-          b.y += (b.vy + Math.sin(timestamp * 0.001 + i) * 0.4) * speedMult;
-          if (b.y < -b.size) b.y = H + b.size;
-          if (b.y > H + b.size) b.y = -b.size;
+          radius = Math.max(0, radius - suckSpeed);
+          angle += spinSpeed * dir; 
+          
+          d.x = cx + Math.cos(angle) * radius;
+          d.y = cy + Math.sin(angle) * radius;
+
+          d.r = Math.max(0, d.origR * (1 - spiralT));
+          d.opacity = Math.max(0, d.opacity - dt * 2);
         }
 
-        drawButterfly(b, timestamp, c);
+        ctx.moveTo(d.x, d.y);
+        ctx.arc(d.x, d.y, Math.max(d.r, 0), 0, Math.PI * 2);
       }
-    }
-
-    // --- Update & Draw Dots ---
-    if (drawingElements) {
-      var dotTarget = elapsed < T.fillStart
-        ? Math.floor(DOT_COUNT * Math.min((elapsed - T.butterflyStart) / 3000, 1))
-        : DOT_COUNT;
-
-      for (var j = 0; j < dots.length && j < dotTarget; j++) {
-        var d = dots[j];
-
-        if (spiralT > 0 && spiralT < 1) {
-          var ddx = cx - d.x;
-          var ddy = cy - d.y;
-          var ddist = Math.sqrt(ddx * ddx + ddy * ddy);
-          
-          var dPull = spiralT * spiralT * 0.06;
-          d.x += ddx * dPull;
-          d.y += ddy * dPull;
-          
-          var dTangent = (0.015 + spiralT * 0.035) * (1 + 150 / (ddist + 40));
-          var dAngle = Math.atan2(ddy, ddx);
-          var dDir = (j % 2 === 0) ? 1 : -1;
-          d.x += Math.cos(dAngle + Math.PI * 0.5) * ddist * dTangent * dDir;
-          d.y += Math.sin(dAngle + Math.PI * 0.5) * ddist * dTangent * dDir;
-          
-          d.r = d.origR * Math.max(0.05, 1 - spiralT * spiralT * 0.9);
-        } else if (spiralT >= 1) {
-          continue;
-        } else {
-          d.x += d.vx * speedMult;
-          if (elapsed >= T.fillStart && d.x > W + d.r) d.x = -d.r;
-          d.y += d.vy * speedMult;
-          if (d.y < -d.r) d.y = H + d.r;
-          if (d.y > H + d.r) d.y = -d.r;
-        }
-      }
-      drawDots(c);
-    }
-
-    // --- Center dot (condensed point) ---
-    if (elapsed >= T.spiralEnd - 300 && elapsed < T.irisStart + 200) {
-      var dotGrow = Math.min((elapsed - (T.spiralEnd - 300)) / 500, 1);
-      var dotR = easeOutCubic(dotGrow) * 12;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
-      ctx.fillStyle = c.centerDot;
-      ctx.shadowColor = c.glow;
-      ctx.shadowBlur = 30 * dotGrow;
+      ctx.globalAlpha = 0.6; 
       ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.restore();
+      ctx.globalAlpha = 1.0;
+
+      // --- Draw Butterflies ---
+      for (let i = 0; i < butterflies.length; i++) {
+        let b = butterflies[i];
+        if (b.size <= 0.1 || b.opacity <= 0) continue;
+
+        if (phase === 1) {
+          // Organic movement applied to velocity, so they bank/steer up and down naturally
+          let organicVy = Math.sin(elapsed * 0.002 + i) * 200;
+          let currentVy = b.baseVy + organicVy;
+
+          // Smooth fluid obstacle avoidance
+          let dx = b.x - cx;
+          let dy = b.y - cy;
+          let dist = Math.hypot(dx, dy);
+          let avoidRadius = 350;
+          if (dist < avoidRadius && dist > 0) {
+            let force = Math.pow((avoidRadius - dist) / avoidRadius, 2) * 1500;
+            b.vx += (dx / dist) * force * dt;
+            currentVy += (dy / dist) * force * dt;
+          }
+
+          // Steer towards target velocity
+          let speed = Math.hypot(b.vx, currentVy);
+          let maxSpeed = 400;
+          if (speed > maxSpeed) {
+             b.vx = (b.vx / speed) * maxSpeed;
+             currentVy = (currentVy / speed) * maxSpeed;
+          }
+
+          b.x += b.vx * dt;
+          b.y += currentVy * dt;
+          
+          let m = b.size + 150;
+          if (b.x < -m) { b.x = W + m; b.y = Math.random() * H; }
+          if (b.x > W + m) { b.x = -m; b.y = Math.random() * H; }
+          if (b.y < -m) { b.y = H + m; b.x = Math.random() * W; }
+          if (b.y > H + m) { b.y = -m; b.x = Math.random() * W; }
+
+          // Smooth rotation to follow current velocity trajectory
+          let targetRot = Math.atan2(currentVy, b.vx);
+          let diff = targetRot - b.rotation;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          // Soft rotational interpolation for natural banking
+          b.rotation += diff * dt * 5;
+
+        } else if (phase === 2) {
+          let dx = b.x - cx;
+          let dy = b.y - cy;
+          let radius = Math.hypot(dx, dy);
+          let angle = Math.atan2(dy, dx);
+          
+          let suckSpeed = (100 + spiralT * 1500) * dt; 
+          let spinSpeed = (3 + spiralT * 20) * dt; 
+          let dir = Math.sign(b.angularV);
+          
+          radius = Math.max(0, radius - suckSpeed);
+          angle += spinSpeed * dir; 
+          
+          b.x = cx + Math.cos(angle) * radius;
+          b.y = cy + Math.sin(angle) * radius;
+          
+          let targetRot = angle + Math.PI/2 * dir; 
+          // Smooth rotation blend into the vortex spin
+          let diff = targetRot - b.rotation;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          b.rotation += diff * dt * 10;
+          
+          b.size = Math.max(0, b.origSize * (1 - spiralT));
+          b.opacity = Math.max(0, b.opacity - dt * 2.5);
+        }
+
+        let wingAngle = Math.sin(elapsed * 0.001 * b.wingSpeed + b.wingPhase);
+        let scaleSize = b.size / 100; 
+
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.rotation);
+        ctx.scale(scaleSize, scaleSize);
+        ctx.globalAlpha = b.opacity;
+        
+        ctx.save();
+        ctx.scale(Math.cos(wingAngle), 1);
+        ctx.drawImage(offCanvas, 0, 0, spriteSize, spriteSize, -125, -125, spriteSize, spriteSize);
+        ctx.restore();
+        
+        ctx.save();
+        ctx.scale(Math.cos(-wingAngle), 1);
+        ctx.drawImage(offCanvas, spriteSize, 0, spriteSize, spriteSize, -125, -125, spriteSize, spriteSize);
+        ctx.restore();
+
+        ctx.restore();
+      }
     }
 
-    // --- Iris Reveal (homepage shows through the hole) ---
-    if (elapsed >= T.irisStart) {
-      // Show the main content UNDERNEATH before we cut the hole
+    if (phase >= 2 && phase < 4) {
+      let bhT = 0;
+      if (phase === 2) {
+        bhT = (elapsed - 4500) / 1000;
+      } else {
+        bhT = 1 - (elapsed - 5500) / 1000;
+      }
+      
+      if (bhT > 0) {
+        ctx.save();
+        ctx.globalAlpha = easeInOutCubic(bhT);
+        ctx.fillStyle = '#00aaff'; 
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    if (phase === 3) {
       if (!introCanvas._contentRevealed) {
         introCanvas._contentRevealed = true;
-        var hideStyle = document.getElementById('intro-hide-style');
+        let hideStyle = document.getElementById('intro-hide-style');
         if (hideStyle) hideStyle.remove();
-        
-        document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(function(el) {
-          // Keep CSS transitions intact, just change opacity
-          el.style.opacity = '1';
-        });
+        document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(el => el.style.opacity = '1');
       }
 
-      var irisT = Math.min((elapsed - T.irisStart) / (T.irisEnd - T.irisStart), 1);
-      var irisEased = easeOutCubic(irisT);
-      
-      var maxR = Math.hypot(cx, cy) + 80;
-      var r = irisEased * maxR;
+      let irisT = (elapsed - 5500) / 1000;
+      let irisEased = easeOutCubic(irisT);
+      let maxR = Math.hypot(cx, cy) + 150;
+      let r = irisEased * maxR;
 
-      // Clear the entire canvas first so the hole is truly transparent
-      ctx.clearRect(0, 0, W, H);
-
-      // Draw opaque cover ONLY outside the iris circle
       ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
       ctx.beginPath();
-      ctx.rect(0, 0, W, H);
-      ctx.arc(cx, cy, Math.max(r, 0.1), 0, Math.PI * 2, true);
-      ctx.fillStyle = c.bg;
-      ctx.fill('evenodd');
+      ctx.arc(cx, cy, Math.max(r, 0.1), 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
 
-      // Glow ring at the iris edge
-      if (r > 5 && r < maxR - 10) {
+      if (r > 10 && r < maxR - 10) {
         ctx.save();
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = 'rgba(74, 158, 218, ' + (0.9 - irisT * 0.7) + ')';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = `rgba(74, 158, 218, ${1 - irisT})`;
         ctx.shadowColor = c.glow;
         ctx.shadowBlur = 40;
         ctx.stroke();
-        ctx.shadowBlur = 0;
         ctx.restore();
       }
+    }
 
-      // When iris is fully open, remove the canvas entirely
-      if (irisT >= 1) {
-        animRunning = false;
-        introCanvas.remove();
-        return;
-      }
+    if (phase === 4) {
+      introCanvas.style.willChange = 'auto';
+      introCanvas.remove();
+      let hideStyle = document.getElementById('intro-hide-style');
+      if (hideStyle) hideStyle.remove();
+      window.dispatchEvent(new CustomEvent('intro-finished'));
+      return;
     }
 
     requestAnimationFrame(animate);
   }
 
-  // --- Start ---
-  document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(function(el) {
-    el.style.opacity = '0';
-  });
-
+  document.querySelectorAll('#swup-container, .app-sidebar, #global-theme-toggle').forEach(el => el.style.opacity = '0');
   requestAnimationFrame(animate);
+
 })();

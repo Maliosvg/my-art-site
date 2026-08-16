@@ -1,80 +1,39 @@
 :root {
-  --dark-primary-color: 12, 13, 18;
-  --dark-secondary-color: 22, 25, 32;
-  --dark-tertiary-color: #3a3f4b;
-  --dark-text-color: #e8eaed;
+  --dark-primary-color: 10, 11, 16;
+  --dark-secondary-color: 18, 20, 28;
+  --dark-tertiary-color: #2b3245;
+  --dark-text-color: #d8dbe2;
+  --dark-text-muted: #8892b0;
 }
 
-html:not([data-theme="light"]) {
+html:not([data-theme="light"]),
+body:not(.light) {
   background-color: rgb(var(--dark-primary-color));
   color: var(--dark-text-color);
-  fill: var(--dark-text-color);
 }
 
-/* Header — dark glassmorphism */
-.header {
-  background-color: rgba(var(--dark-primary-color), 0.55);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+/* Post tags in dark mode */
+.post-tags .post-tag a {
+  background: rgba(74, 158, 218, 0.12);
+  border-color: rgba(74, 158, 218, 0.3);
+  color: #79c0ff;
 }
 
-.nav-hamburger-list {
-  background: rgba(var(--dark-primary-color), 0.92);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border-bottom: solid 1px rgba(255, 255, 255, 0.04);
-  border-top: solid 1px rgba(255, 255, 255, 0.04);
+.post-tags .post-tag a:hover {
+  background: rgba(74, 158, 218, 0.25);
+  border-color: #79c0ff;
+  color: #ffffff;
 }
 
-.nav-links .nav-icons-divider {
-  color: rgba(255, 255, 255, 0.1);
-}
-
-a:hover .feather-moon {
-  fill: white;
-  color: white;
-}
-
-.gk-social-icons-list .gk-social-icon,
-.gk-social-icons-list .gk-social-icon a:visited  {
-  fill: var(--dark-text-color);
-}
-
-.gk-social-icons-list .gk-social-icon a:hover {
-  fill: var(--accent-color);
-}
-
-.post-tags .post-tag {
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.post-tags .post-tag:hover {
-  background-color: var(--dark-text-color);
-  color: rgb(var(--dark-primary-color));
-}
-
-.tags-list .post-tags .post-tag a .tag-posts-count {
-  background-color: rgb(var(--dark-secondary-color));
-}
-
-.tags-list .post-tags .post-tag:hover a .tag-posts-count {
-  background-color: var(--dark-text-color);
-  color: rgb(var(--dark-primary-color));
-}
-
-.footer {
-  border-top-color: rgba(255, 255, 255, 0.04);
-}
-
+/* Blockquotes in dark */
 blockquote {
-  color: #8a8f98;
-  border-left-color: rgba(52, 152, 219, 0.3);
+  color: #a0aec0;
+  border-left-color: rgba(74, 158, 218, 0.5);
+  background: rgba(74, 158, 218, 0.05);
 }
 
 hr {
-  color: var(--dark-tertiary-color);
-  border-top-color: rgba(255, 255, 255, 0.06);
+  border-top-color: rgba(255, 255, 255, 0.08);
 }
 
 table thead {
@@ -89,27 +48,14 @@ table th {
 code,
 pre {
   background-color: rgb(var(--dark-secondary-color)) !important;
+  color: #e6edf3;
 }
 
 :not(pre) > code {
-  background-color: var(--dark-tertiary-color) !important;
-  color: var(--dark-text-color);
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #79c0ff;
 }
 
-.header-shadow {
-  box-shadow: 0 1px 24px rgba(0, 0, 0, 0.4);
-}
-
-.arrow-logo {
-  background-color: rgb(var(--dark-secondary-color));
-}
-
-/* Post accent line in dark */
 .post-header-section::after {
-  background: linear-gradient(90deg, rgba(60, 160, 255, 0.7), rgba(60, 160, 255, 0.05));
-}
-
-/* Post list hover in dark */
-.list-posts .post-title:hover {
-  background-color: rgba(60, 160, 255, 0.06);
+  background: linear-gradient(90deg, rgba(74, 158, 218, 0.7), rgba(74, 158, 218, 0.05));
 }

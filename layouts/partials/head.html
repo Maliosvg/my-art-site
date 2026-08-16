@@ -2,15 +2,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
     <style>
         :root {
-            --accent-color: {{ .Site.Params.AccentColor | default "#FF4D4D" }};
-            --font-size: {{ .Site.Params.FontSize | default "1.1rem" }};
+            --accent-color: {{ .Site.Params.AccentColor | default "#4a9eda" }};
+            --font-size: {{ .Site.Params.FontSize | default "1rem" }};
         }
         html, body { background-color: #0a0b10; }
         html[data-theme="light"], html[data-theme="light"] body, body.light { background-color: #ffffff; }
         
-        /* 暴力隐藏全站所有滚动条 */
         *::-webkit-scrollbar {
             display: none !important;
             width: 0 !important;
@@ -48,7 +50,7 @@
     <meta property="twitter:url" content="{{ .Permalink }}">
     <meta name="twitter:image" content="{{ absURL $image }}">
 
-    <!-- SEO canonicals: helps Google understand your site better when using marketing campaign tagging etc -->
+    <!-- SEO canonicals -->
     <link rel="canonical" href="{{ .Permalink }}">
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">

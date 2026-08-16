@@ -2,25 +2,34 @@ baseURL = 'https://my-art-site-ashen.vercel.app/'
 languageCode = 'zh-cn'
 title = 'bluesquare'
 theme = 'gokarna'
+buildFuture = true
+
+[markup]
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = true
 
 [params]
-  description = "个人博客"
+  description = "个人博客 · Bluesquare Art & Thoughts"
   avatarURL = "/images/avatar.jpg"
   avatarSize = "size-m"
-  avatarAltText = "My Avatar"
+  avatarAltText = "Bluesquare Avatar"
+  MetaKeywords = ["bluesquare", "blog", "art", "music", "portfolio", "creative"]
 
   showThemeSwitcher = true
   showPostsOnHomePage = "recent"
-  numberPostsOnHomePage = 5
+  numberPostsOnHomePage = 10
   
   CustomHeadHTML = """
   <script src="https://unpkg.com/swup@4"></script>
   <script src="https://unpkg.com/@swup/head-plugin@2"></script>
   <style>
-    .transition-fade { transition: 0.2s; opacity: 1; }
+    .transition-fade { transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1); opacity: 1; }
     html.is-animating .transition-fade { opacity: 0; }
     html.is-leaving .transition-fade { opacity: 0; }
-    html, body, * { cursor: none !important; }
+    @media (hover: hover) and (pointer: fine) {
+      html, body, * { cursor: none !important; }
+    }
   </style>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
@@ -28,6 +37,24 @@ theme = 'gokarna'
             window.swup = new Swup({
                 containers: ["#swup-container"],
                 plugins: [new SwupHeadPlugin({ awaitAssets: true })]
+            });
+            window.swup.hooks.before('content:replace', () => {
+                window._savedThemePref = localStorage.getItem('theme-preference');
+                // Clean up any dynamic ambient canvases before swap
+                const amb = document.getElementById('flcl-ambient-canvas');
+                if (amb) amb.remove();
+                const mem = document.getElementById('flcl-memorial-canvas');
+                if (mem) mem.remove();
+            });
+            window.swup.hooks.on('content:replace', () => {
+                const savedTheme = window._savedThemePref || localStorage.getItem('theme-preference');
+                if (savedTheme === 'light') {
+                    document.body.classList.add('light');
+                    document.documentElement.setAttribute('data-theme', 'light');
+                } else {
+                    document.body.classList.remove('light');
+                    document.documentElement.removeAttribute('data-theme');
+                }
             });
             window.swup.hooks.on('page:view', () => {
                 const savedTheme = localStorage.getItem('theme-preference');
@@ -38,6 +65,13 @@ theme = 'gokarna'
                     document.body.classList.remove('light');
                     document.documentElement.removeAttribute('data-theme');
                 }
+                // Re-execute any scripts inside swapped container
+                document.querySelectorAll('#swup-container script').forEach(oldScript => {
+                    const newScript = document.createElement('script');
+                    Array.from(oldScript.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value));
+                    newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+                    oldScript.parentNode.replaceChild(newScript, oldScript);
+                });
             });
         }
     });
@@ -46,4 +80,4 @@ theme = 'gokarna'
 
   [[params.socialIcons]]
     name = "X"
-    url = "https://x.com/bluesquare1668" # 建议写完整链接
+    url = "https://x.com/bluesquare1668"

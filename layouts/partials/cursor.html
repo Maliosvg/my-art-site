@@ -3,7 +3,6 @@
 
 <style>
 /* Custom Cursor & Smooth Transitions */
-
 @media (hover: hover) and (pointer: fine) {
     html, body, * {
         cursor: none !important;
@@ -27,42 +26,44 @@
     position: fixed;
     top: 0; left: 0;
     width: 30px; height: 30px;
-    border: 1px solid rgba(74, 158, 218, 0.5);
+    border: 1.5px solid rgba(74, 158, 218, 0.5);
     border-radius: 50%;
     pointer-events: none;
     z-index: 99998;
     transform: translate(-50%, -50%);
     will-change: transform, width, height, border-color;
     transition: width 0.3s, height 0.3s, border-color 0.3s;
-    transition-timing-function: ease-out;
+    transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 body.light .custom-cursor-dot {
-    background: #000;
+    background: #111827;
 }
 body.light .custom-cursor-ring {
-    border-color: rgba(0,0,0,0.3);
+    border-color: rgba(0, 0, 0, 0.35);
 }
 
 .custom-cursor-ring.active {
-    width: 35px; height: 35px;
-    background: rgba(74, 158, 218, 0.1);
-    border-color: rgba(74, 158, 218, 0.4);
+    width: 36px; height: 36px;
+    background: rgba(74, 158, 218, 0.12);
+    border-color: rgba(74, 158, 218, 0.6);
 }
 
 .custom-cursor-dot.hovered {
-    width: 12px; height: 12px;
-    background: rgba(74, 158, 218, 0.8);
+    width: 10px; height: 10px;
+    background: rgba(74, 158, 218, 0.9);
 }
 body.light .custom-cursor-dot.hovered {
-    background: rgba(0,0,0,0.8);
+    background: rgba(0, 0, 0, 0.85);
 }
 .custom-cursor-ring.hovered {
-    width: 50px; height: 50px;
-    border-color: rgba(74, 158, 218, 0.2);
+    width: 46px; height: 46px;
+    border-color: rgba(74, 158, 218, 0.35);
+    background: rgba(74, 158, 218, 0.05);
 }
 body.light .custom-cursor-ring.hovered {
-    border-color: rgba(0,0,0,0.1);
+    border-color: rgba(0, 0, 0, 0.2);
+    background: rgba(0, 0, 0, 0.03);
 }
 
 @media (max-width: 768px) {
@@ -92,31 +93,34 @@ if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
     const loop = () => {
         dotX = mouseX;
         dotY = mouseY;
-        ringX += (mouseX - ringX) * 0.2;
-        ringY += (mouseY - ringY) * 0.2;
+        ringX += (mouseX - ringX) * 0.22;
+        ringY += (mouseY - ringY) * 0.22;
         
-        cursorDot.style.transform = `translate(${dotX}px, ${dotY}px) translate(-50%, -50%)`;
-        cursorRing.style.transform = `translate(${ringX}px, ${ringY}px) translate(-50%, -50%)`;
+        if (cursorDot) cursorDot.style.transform = `translate3d(${dotX}px, ${dotY}px, 0) translate(-50%, -50%)`;
+        if (cursorRing) cursorRing.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
         requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     
-    const observer = new MutationObserver(() => {
-        const newEls = document.querySelectorAll("a, button, input, select");
-        newEls.forEach((el) => {
+    function bindCursorHovers() {
+        const interactiveEls = document.querySelectorAll("a, button, input, select, .post-item, .lyric-line, .playlist-item, .player-progress-wrap, .player-cover-container, .twitter-btn-custom");
+        interactiveEls.forEach((el) => {
             if(!el.hasAttribute("data-cursor-bound")) {
                 el.setAttribute("data-cursor-bound", "true");
                 el.addEventListener("mouseenter", () => {
-                    cursorDot.classList.add("hovered");
-                    cursorRing.classList.add("hovered");
+                    if (cursorDot) cursorDot.classList.add("hovered");
+                    if (cursorRing) cursorRing.classList.add("hovered");
                 }, { passive: true });
                 el.addEventListener("mouseleave", () => {
-                    cursorDot.classList.remove("hovered");
-                    cursorRing.classList.remove("hovered");
+                    if (cursorDot) cursorDot.classList.remove("hovered");
+                    if (cursorRing) cursorRing.classList.remove("hovered");
                 }, { passive: true });
             }
         });
-    });
+    }
+
+    bindCursorHovers();
+    const observer = new MutationObserver(bindCursorHovers);
     observer.observe(document.body, { childList: true, subtree: true });
 }
 </script>
