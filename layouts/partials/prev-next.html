@@ -1,31 +1,17 @@
-<nav aria-label="Post navigation" class="post-navigation">
-    {{ with .PrevInSection }}
-    <div class="prev-post">
-        <p>
-            <a href="{{ .RelPermalink }}">
-                &#8592;
-                {{ i18n "previous" }}:
-                {{ .Title | markdownify }}
-            </a>
-        </p>
-        <p class="prev-post-date">
-            {{ dateFormat (or .Site.Params.dateFormat "January 2, 2006") .Date}}
-        </p>
-    </div>
-    {{ end }}
+<nav aria-label="上下篇导航" class="post-side-nav">
+    {{- with .PrevInSection }}
+    <a href="{{ .RelPermalink }}" class="side-nav-arrow side-nav-prev" title="上一篇：{{ .Title | plainify }}" aria-label="上一篇：{{ .Title | plainify }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <polyline points="15 4 7 12 15 20"></polyline>
+        </svg>
+    </a>
+    {{- end }}
 
-    {{ with .NextInSection }}
-    <div class="next-post">
-        <p>
-            <a href="{{ .RelPermalink }}">
-                {{ i18n "next" }}:
-                {{ .Title | markdownify }}
-                &#8594;
-            </a>
-        </p>
-            <p class="next-post-date">
-                {{ dateFormat (or .Site.Params.dateFormat "January 2, 2006") .Date}}
-            </p>
-    </div>
-    {{ end }}
+    {{- with .NextInSection }}
+    <a href="{{ .RelPermalink }}" class="side-nav-arrow side-nav-next" title="下一篇：{{ .Title | plainify }}" aria-label="下一篇：{{ .Title | plainify }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <polyline points="9 4 17 12 9 20"></polyline>
+        </svg>
+    </a>
+    {{- end }}
 </nav>

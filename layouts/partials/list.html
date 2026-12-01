@@ -1,14 +1,23 @@
-<div class="container list-posts">
+<div class="container archives-page list-posts">
+    <div class="post-header-section">
+        <h1>{{ i18n .Name | default (.Title | default .Name) }}</h1>
+        <div class="title-accent" aria-hidden="true"></div>
+    </div>
 
-    <h1 class="list-title">{{ i18n .Name }}</h1>
-
-    {{ range (where .Pages "Params.type" "post" ).GroupByDate "2006" }}
-
-    <h2 class="posts-year">{{ .Key }}</h2>
-
-    {{- range .Pages -}}
-        {{- partial "list-posts.html" . -}}
-    {{ end }}
-    {{ end }}
-
+    <div class="home-posts">
+        {{- $pages := .Pages -}}
+        {{- if eq (len $pages) 0 -}}
+            <p class="subtitle" style="text-align: center;">{{ i18n "nothing" | default "这里暂时还没有内容" }}</p>
+        {{- else -}}
+            {{- range $pages.GroupByDate "2006" }}
+            <h2 class="section-title">
+                <span>{{ .Key }}</span>
+                <span class="section-count">{{ len .Pages }} 篇</span>
+            </h2>
+            {{- range .Pages -}}
+                {{- partial "list-posts.html" . -}}
+            {{- end }}
+            {{- end }}
+        {{- end }}
+    </div>
 </div>

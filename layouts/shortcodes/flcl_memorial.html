@@ -1,71 +1,109 @@
-<!-- FLCL Memorial: Full-screen ambient effects only (no photo/mosaic) -->
-<!-- All rendering happens on a single fixed viewport canvas attached to document.body -->
-<canvas id="flcl-memorial-canvas"></canvas>
+<!-- FLCL Memorial: Full-screen ambient rain, traveling-wind flower sea, parallax blossoms & drifting petals -->
+<canvas id="flcl-memorial-canvas" aria-hidden="true"></canvas>
 
 <style>
 #flcl-memorial-canvas {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    pointer-events: none !important;
-    z-index: 3 !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 2;
+}
+body:has(#flcl-memorial-canvas) .site-footer span {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: rgba(10, 11, 16, 0.58);
+    color: rgba(235, 242, 255, 0.88);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+body.light:has(#flcl-memorial-canvas) .site-footer span,
+html[data-theme="light"] body:has(#flcl-memorial-canvas) .site-footer span {
+    background: rgba(255, 255, 255, 0.78);
+    color: #1f2937;
 }
 </style>
 
 <script>
-(function() {
+(function () {
     function initFLCLMemorial() {
+        if (typeof window.__flclMemorialCleanup === 'function') {
+            window.__flclMemorialCleanup();
+            window.__flclMemorialCleanup = null;
+        }
+
         const cvs = document.getElementById('flcl-memorial-canvas');
         if (!cvs) return;
 
-        // Move canvas directly to document.body to prevent parent container transforms
-        // (like swup-container or main#content animations) from creating a local containing block
-        // and offsetting/cropping position:fixed.
         if (cvs.parentElement !== document.body) {
             document.body.appendChild(cvs);
         }
 
         const ctx = cvs.getContext('2d');
+        if (!ctx) return;
 
-        let W, H, dpr;
+        const reducedMotion =
+            window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        let W = 0, H = 0, dpr = 1;
         let drops = [];
         let btmFlowers = [];
         let bgFlowers = [];
+        let petals = [];
+        let mistDots = [];
         let animId = null;
+        let destroyed = false;
+        let resizeTimer = null;
 
-        // ─── Sprite cache (pre-rendered offscreen canvases) ───
-        let bgBlossomSprites = {};   // keyed by "sz"
-        let groundFlowerSprites = {}; // keyed by "pet"
+        // Smooth pointer parallax state
+        let targetParallaxX = 0;
+        let targetParallaxY = 0;
+        let parallaxX = 0;
+        let parallaxY = 0;
+
+        let bgBlossomSprites = {};
+        let groundFlowerSprites = {};
+        let petalSprite = null;
+        let cachedTheme = null;
 
         function isLight() {
-            return document.body.classList.contains('light') ||
-                   document.documentElement.getAttribute('data-theme') === 'light';
+            return (
+                document.body.classList.contains('light') ||
+                document.documentElement.getAttribute('data-theme') === 'light'
+            );
         }
 
-        // ─── Pre-render a big blossom sprite to an offscreen canvas ───
+        // Global traveling wind gust field (left -> right wave + secondary flutter)
+        function sampleWind(x, now) {
+            const wave1 = Math.sin(now * 0.00115 - x * 0.0044);
+            const wave2 = Math.sin(now * 0.0021 - x * 0.0085) * 0.36;
+            const gustEnvelope = 0.65 + 0.35 * Math.sin(now * 0.00042 - x * 0.0012);
+            return (0.28 + wave1 * 0.72 + wave2) * gustEnvelope;
+        }
+
         function makeBgBlossomSprite(sz, light) {
-            var pad = sz * 0.52;
-            var dim = Math.ceil(sz + pad * 2);
-            var oc = document.createElement('canvas');
+            const pad = sz * 0.52;
+            const dim = Math.ceil(sz + pad * 2);
+            const oc = document.createElement('canvas');
             oc.width = dim;
             oc.height = dim;
-            var c = oc.getContext('2d');
-            var cx = dim / 2, cy = dim / 2;
+            const c = oc.getContext('2d');
+            const cx = dim / 2, cy = dim / 2;
 
-            var pLen = sz * 0.44;
-            var pWid = sz * 0.2;
-            var petals = 8;
-            var fill = light ? 'rgba(30,35,50,0.95)' : 'rgba(255,255,255,0.95)';
-            var inner = light ? 'rgba(50,60,80,0.8)' : 'rgba(235,245,255,0.85)';
+            const pLen = sz * 0.44;
+            const pWid = sz * 0.2;
+            const petalCount = 8;
+            const fill = light ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+            const inner = light ? 'rgba(51, 65, 85, 0.7)' : 'rgba(235, 245, 255, 0.8)';
 
             c.translate(cx, cy);
 
-            // Outer 8 petals
-            for (var i = 0; i < petals; i++) {
+            for (let i = 0; i < petalCount; i++) {
                 c.save();
-                c.rotate((i / petals) * Math.PI * 2);
+                c.rotate((i / petalCount) * Math.PI * 2);
                 c.beginPath();
                 c.moveTo(0, 0);
                 c.bezierCurveTo(-pWid * 1.1, -pLen * 0.35, -pWid * 0.7, -pLen * 1.02, 0, -pLen);
@@ -74,10 +112,10 @@
                 c.fill();
                 c.restore();
             }
-            // Inner 8 petals
-            for (var i = 0; i < petals; i++) {
+
+            for (let i = 0; i < petalCount; i++) {
                 c.save();
-                c.rotate(((i + 0.5) / petals) * Math.PI * 2);
+                c.rotate(((i + 0.5) / petalCount) * Math.PI * 2);
                 c.beginPath();
                 c.moveTo(0, 0);
                 c.bezierCurveTo(-pWid * 0.8, -pLen * 0.3, -pWid * 0.5, -pLen * 0.72, 0, -pLen * 0.7);
@@ -87,22 +125,20 @@
                 c.restore();
             }
 
-            // Center core
-            var coreR = sz * 0.09;
+            const coreR = sz * 0.09;
             c.beginPath();
             c.arc(0, 0, coreR, 0, Math.PI * 2);
             c.fillStyle = light ? '#2563eb' : '#4a9eda';
             c.fill();
 
-            // Stamen lines
             c.globalAlpha = 0.7;
-            for (var j = 0; j < 8; j++) {
+            for (let j = 0; j < 8; j++) {
                 c.save();
                 c.rotate((j / 8) * Math.PI * 2);
                 c.beginPath();
                 c.moveTo(0, -coreR);
                 c.lineTo(0, -coreR - pLen * 0.22);
-                c.strokeStyle = light ? 'rgba(37,99,235,0.7)' : 'rgba(74,158,218,0.7)';
+                c.strokeStyle = light ? 'rgba(37, 99, 235, 0.7)' : 'rgba(74, 158, 218, 0.7)';
                 c.lineWidth = Math.max(1, sz * 0.008);
                 c.stroke();
                 c.beginPath();
@@ -112,24 +148,23 @@
                 c.restore();
             }
 
-            return { canvas: oc, cx: cx, cy: cy };
+            return { canvas: oc, cx, cy };
         }
 
-        // ─── Pre-render a ground flower head sprite ───
         function makeGroundFlowerSprite(sz, pet, light) {
-            var pad = sz * 0.7;
-            var dim = Math.ceil(sz + pad * 2);
-            var oc = document.createElement('canvas');
+            const pad = sz * 0.7;
+            const dim = Math.ceil(sz + pad * 2);
+            const oc = document.createElement('canvas');
             oc.width = dim;
             oc.height = dim;
-            var c = oc.getContext('2d');
-            var cx = dim / 2, cy = dim / 2;
+            const c = oc.getContext('2d');
+            const cx = dim / 2, cy = dim / 2;
 
-            var petC = light ? 'rgba(18,20,28,1)' : 'rgba(255,255,255,1)';
-            var coreC = light ? 'rgba(37,99,235,0.85)' : 'rgba(74,158,218,0.85)';
+            const petC = light ? 'rgba(18, 20, 28, 0.92)' : 'rgba(255, 255, 255, 0.96)';
+            const coreC = light ? 'rgba(37, 99, 235, 0.85)' : 'rgba(74, 158, 218, 0.85)';
 
             c.translate(cx, cy);
-            for (var i = 0; i < pet; i++) {
+            for (let i = 0; i < pet; i++) {
                 c.save();
                 c.rotate((i / pet) * Math.PI * 2);
                 c.beginPath();
@@ -143,256 +178,442 @@
             c.fillStyle = coreC;
             c.fill();
 
-            return { canvas: oc, cx: cx, cy: cy };
+            return { canvas: oc, cx, cy };
         }
 
-        // ─── Build sprite caches for current theme ───
-        var cachedTheme = null;
+        function makeDriftingPetalSprite(light) {
+            const oc = document.createElement('canvas');
+            oc.width = 28;
+            oc.height = 18;
+            const c = oc.getContext('2d');
+            c.translate(14, 9);
+            c.beginPath();
+            c.moveTo(-10, 0);
+            c.bezierCurveTo(-4, -7, 6, -6, 11, 0);
+            c.bezierCurveTo(6, 6, -4, 7, -10, 0);
+            c.fillStyle = light ? 'rgba(30, 41, 59, 0.82)' : 'rgba(240, 248, 255, 0.92)';
+            c.fill();
+            return { canvas: oc, cx: 14, cy: 9 };
+        }
+
         function rebuildSprites(light) {
-            var themeKey = light ? 'l' : 'd';
+            const themeKey = light ? 'l' : 'd';
             if (cachedTheme === themeKey) return;
             cachedTheme = themeKey;
             bgBlossomSprites = {};
             groundFlowerSprites = {};
 
-            // Pre-render bg blossom sprites (deduplicate by size)
-            var bgSizes = {};
-            for (var i = 0; i < bgFlowers.length; i++) bgSizes[bgFlowers[i].sz] = true;
-            for (var sz in bgSizes) {
-                bgBlossomSprites[sz] = makeBgBlossomSprite(parseInt(sz), light);
+            const bgSizes = {};
+            for (let i = 0; i < bgFlowers.length; i++) bgSizes[bgFlowers[i].sz] = true;
+            for (const sz in bgSizes) {
+                bgBlossomSprites[sz] = makeBgBlossomSprite(parseInt(sz, 10), light);
             }
 
-            // Pre-render ground flower sprites
             groundFlowerSprites[5] = makeGroundFlowerSprite(30, 5, light);
             groundFlowerSprites[6] = makeGroundFlowerSprite(30, 6, light);
+            petalSprite = makeDriftingPetalSprite(light);
         }
 
-        // ─── Resize ───
-        function resize() {
-            dpr = Math.min(window.devicePixelRatio || 1, 2);
-            W = window.innerWidth;
-            H = window.innerHeight;
-            cvs.width = W * dpr;
-            cvs.height = H * dpr;
-            cvs.style.width = W + 'px';
-            cvs.style.height = H + 'px';
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-            cachedTheme = null; // force sprite rebuild
-            initRain();
-            initBottomFlowerSea();
-            initBgFlowers();
-        }
-
-        // ─── Rain ───
         function initRain() {
             drops = [];
-            var n = Math.min(60, Math.floor(W / 18));
-            for (var i = 0; i < n; i++) {
+            const n = Math.min(62, Math.floor(W / 18));
+            for (let i = 0; i < n; i++) {
                 drops.push({
                     x: Math.random() * W,
                     y: Math.random() * H,
                     len: 12 + Math.random() * 20,
-                    spd: 400 + Math.random() * 500,
-                    op: 0.15 + Math.random() * 0.35,
+                    spd: 420 + Math.random() * 480,
+                    op: 0.14 + Math.random() * 0.28,
                     sl: -0.7 + Math.random() * 0.25
                 });
             }
         }
 
-        // ─── Bottom Flower Sea (pinned to viewport bottom, true 100vw) ───
+        function initDriftingPetals() {
+            petals = [];
+            const count = W < 768 ? 10 : 18;
+            for (let i = 0; i < count; i++) {
+                petals.push({
+                    x: Math.random() * W,
+                    y: Math.random() * H,
+                    vx: 14 + Math.random() * 24,
+                    vy: 20 + Math.random() * 28,
+                    rot: Math.random() * Math.PI * 2,
+                    rotSpd: (Math.random() - 0.5) * 1.4,
+                    tumble: Math.random() * Math.PI * 2,
+                    tumbleSpd: 1.2 + Math.random() * 1.8,
+                    scale: 0.55 + Math.random() * 0.65,
+                    op: 0.35 + Math.random() * 0.4
+                });
+            }
+        }
+
+        function initMistDots() {
+            mistDots = [];
+            const count = W < 768 ? 14 : 26;
+            for (let i = 0; i < count; i++) {
+                mistDots.push({
+                    x: Math.random() * W,
+                    y: H - 15 - Math.random() * 95,
+                    r: 1.0 + Math.random() * 1.8,
+                    ph: Math.random() * Math.PI * 2,
+                    spd: 0.0018 + Math.random() * 0.0022,
+                    drift: (Math.random() - 0.5) * 10
+                });
+            }
+        }
+
         function initBottomFlowerSea() {
             btmFlowers = [];
-            var layers = [
-                { n: Math.floor(W / 24) + 12, szMin: 12, szMax: 20, stMin: 35, stMax: 55, op: 0.4 },
-                { n: Math.floor(W / 30) + 12, szMin: 18, szMax: 28, stMin: 48, stMax: 78, op: 0.6 },
-                { n: Math.floor(W / 36) + 12, szMin: 26, szMax: 40, stMin: 68, stMax: 108, op: 0.85 }
+            const layers = [
+                { n: Math.floor(W / 26) + 10, szMin: 12, szMax: 20, stMin: 35, stMax: 55, op: 0.36, lw: 0.9 },
+                { n: Math.floor(W / 32) + 10, szMin: 18, szMax: 28, stMin: 48, stMax: 78, op: 0.54, lw: 1.25 },
+                { n: Math.floor(W / 38) + 10, szMin: 26, szMax: 38, stMin: 68, stMax: 105, op: 0.74, lw: 1.6 }
             ];
-            for (var li = 0; li < layers.length; li++) {
-                var L = layers[li];
-                for (var i = 0; i < L.n; i++) {
-                    var t = (i + Math.random() * 0.6 - 0.3) / (L.n - 1);
+            for (let li = 0; li < layers.length; li++) {
+                const L = layers[li];
+                for (let i = 0; i < L.n; i++) {
+                    const t = (i + Math.random() * 0.6 - 0.3) / Math.max(1, L.n - 1);
                     btmFlowers.push({
                         x: t * (W + 80) - 40,
                         sz: L.szMin + Math.random() * (L.szMax - L.szMin),
                         st: L.stMin + Math.random() * (L.stMax - L.stMin),
                         op: L.op,
-                        spd: (0.001 + Math.random() * 0.0008) * (1 + li * 0.25),
-                        ph: Math.random() * Math.PI * 2,
+                        li: li,
+                        localPh: Math.random() * Math.PI * 2,
+                        localSpd: 0.0009 + Math.random() * 0.0006,
                         pet: 5 + (Math.random() > 0.5 ? 1 : 0),
-                        li: li
+                        tx: 0,
+                        ty: 0,
+                        sway: 0
                     });
                 }
             }
         }
 
-        // ─── Giant Background Blossoms (spread across full 100vw viewport) ───
         function initBgFlowers() {
             bgFlowers = [];
-            var defs = [
-                // Far-left (along left margin / sidebar border)
-                { xr: 0.06,  yr: 0.08, sz: 250, op: 0.88 },
-                { xr: 0.09,  yr: 0.42, sz: 310, op: 0.92 },
-                { xr: 0.05,  yr: 0.76, sz: 270, op: 0.85 },
-                // Left-center
-                { xr: 0.24,  yr: 0.16, sz: 230, op: 0.80 },
-                { xr: 0.27,  yr: 0.56, sz: 290, op: 0.88 },
-                { xr: 0.20,  yr: 0.86, sz: 210, op: 0.78 },
-                // Center
-                { xr: 0.44,  yr: 0.08, sz: 260, op: 0.82 },
-                { xr: 0.49,  yr: 0.48, sz: 280, op: 0.86 },
-                { xr: 0.41,  yr: 0.80, sz: 240, op: 0.80 },
-                // Right-center
-                { xr: 0.66,  yr: 0.20, sz: 300, op: 0.88 },
-                { xr: 0.69,  yr: 0.64, sz: 260, op: 0.84 },
-                // Far-right
-                { xr: 0.86,  yr: 0.06, sz: 320, op: 0.90 },
-                { xr: 0.89,  yr: 0.42, sz: 330, op: 0.92 },
-                { xr: 0.83,  yr: 0.72, sz: 290, op: 0.86 },
-                { xr: 0.93,  yr: 0.90, sz: 240, op: 0.80 }
+            const defs = [
+                { xr: 0.06, yr: 0.08, sz: 250, op: 0.34, depth: 0.85 },
+                { xr: 0.09, yr: 0.42, sz: 310, op: 0.36, depth: 1.0 },
+                { xr: 0.05, yr: 0.76, sz: 270, op: 0.34, depth: 0.9 },
+                { xr: 0.22, yr: 0.16, sz: 230, op: 0.24, depth: 0.65 },
+                { xr: 0.25, yr: 0.58, sz: 280, op: 0.26, depth: 0.75 },
+                { xr: 0.19, yr: 0.86, sz: 210, op: 0.28, depth: 0.6 },
+                { xr: 0.46, yr: 0.10, sz: 240, op: 0.12, depth: 0.45 },
+                { xr: 0.50, yr: 0.52, sz: 260, op: 0.10, depth: 0.4 },
+                { xr: 0.42, yr: 0.82, sz: 230, op: 0.16, depth: 0.5 },
+                { xr: 0.72, yr: 0.20, sz: 290, op: 0.24, depth: 0.75 },
+                { xr: 0.74, yr: 0.64, sz: 260, op: 0.26, depth: 0.7 },
+                { xr: 0.87, yr: 0.06, sz: 320, op: 0.36, depth: 1.0 },
+                { xr: 0.90, yr: 0.42, sz: 330, op: 0.38, depth: 1.05 },
+                { xr: 0.84, yr: 0.72, sz: 290, op: 0.34, depth: 0.9 },
+                { xr: 0.93, yr: 0.90, sz: 240, op: 0.32, depth: 0.8 }
             ];
-            for (var i = 0; i < defs.length; i++) {
-                var d = defs[i];
+            for (let i = 0; i < defs.length; i++) {
+                const d = defs[i];
                 bgFlowers.push({
                     x: d.xr * W,
                     y: d.yr * H,
                     sz: d.sz,
                     op: d.op,
+                    depth: d.depth,
                     rot: (Math.random() - 0.5) * 0.4,
+                    spinSpd: (Math.random() > 0.5 ? 1 : -1) * (0.00018 + Math.random() * 0.00016),
                     breathSpd: 0.0005 + Math.random() * 0.0003,
                     breathPh: Math.random() * Math.PI * 2
                 });
             }
         }
 
-        // ─── Draw: Bg blossom via cached sprite ───
+        function resize() {
+            if (destroyed) return;
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth;
+            H = window.innerHeight;
+            cvs.width = Math.round(W * dpr);
+            cvs.height = Math.round(H * dpr);
+            cvs.style.width = W + 'px';
+            cvs.style.height = H + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            cachedTheme = null;
+            initRain();
+            initBottomFlowerSea();
+            initBgFlowers();
+            initDriftingPetals();
+            initMistDots();
+            if (reducedMotion) renderFrame(performance.now(), 0);
+        }
+
         function drawBgBlossom(f, now) {
-            var sprite = bgBlossomSprites[f.sz];
+            const sprite = bgBlossomSprites[f.sz];
             if (!sprite) return;
-            var breath = 1 + Math.sin(now * f.breathSpd + f.breathPh) * 0.03;
+            const breath = reducedMotion ? 1 : 1 + Math.sin(now * f.breathSpd + f.breathPh) * 0.028;
+            const rotOffset = reducedMotion ? 0 : Math.sin(now * f.spinSpd + f.breathPh) * 0.06;
+            const px = f.x + parallaxX * f.depth;
+            const py = f.y + parallaxY * f.depth;
+
             ctx.save();
-            ctx.translate(f.x, f.y);
-            ctx.rotate(f.rot);
+            ctx.translate(px, py);
+            ctx.rotate(f.rot + rotOffset);
             ctx.scale(breath, breath);
             ctx.globalAlpha = f.op;
             ctx.drawImage(sprite.canvas, -sprite.cx, -sprite.cy);
             ctx.restore();
         }
 
-        // ─── Draw: Ground flower via cached sprite ───
-        function drawGroundFlower(f, now, light) {
-            ctx.save();
-            ctx.translate(f.x, H + 2);
+        function drawDriftingPetals(now, dt) {
+            if (!petalSprite || petals.length === 0) return;
+            for (let i = 0; i < petals.length; i++) {
+                const p = petals[i];
+                if (dt > 0) {
+                    const wind = sampleWind(p.x, now);
+                    p.x += (p.vx + wind * 26) * dt;
+                    p.y += p.vy * dt;
+                    p.rot += p.rotSpd * dt;
+                    p.tumble += p.tumbleSpd * dt;
 
-            var sway = Math.sin(now * f.spd + f.ph);
-            var stemC = light ? 'rgba(25,30,40,' + (f.op * 0.35) + ')' : 'rgba(200,220,240,' + (f.op * 0.35) + ')';
-
-            // Stem
-            var tx = sway * f.st * 0.15;
-            var ty = -f.st;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.quadraticCurveTo(sway * f.st * 0.05, -f.st * 0.5, tx, ty);
-            ctx.strokeStyle = stemC;
-            ctx.lineWidth = Math.max(0.8, f.sz * 0.05);
-            ctx.stroke();
-
-            // Flower head via sprite
-            var sprite = groundFlowerSprites[f.pet];
-            if (sprite) {
-                ctx.translate(tx, ty);
-                ctx.rotate(sway * 0.15);
-                var scale = f.sz / 30; // sprites drawn at reference sz=30
-                ctx.globalAlpha = f.op;
-                ctx.drawImage(sprite.canvas,
-                    -sprite.cx * scale, -sprite.cy * scale,
-                    sprite.canvas.width * scale, sprite.canvas.height * scale);
+                    if (p.y > H + 24 || p.x > W + 40) {
+                        p.y = -18 - Math.random() * 40;
+                        p.x = Math.random() * W * 1.1 - W * 0.1;
+                    } else if (p.x < -40) {
+                        p.x = W + 24;
+                    }
+                }
+                const flipY = 0.24 + 0.76 * Math.abs(Math.cos(p.tumble));
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.scale(p.scale, p.scale * flipY);
+                ctx.globalAlpha = p.op;
+                ctx.drawImage(petalSprite.canvas, -petalSprite.cx, -petalSprite.cy);
+                ctx.restore();
             }
-
-            ctx.restore();
         }
 
-        // ─── Main Loop ───
-        var lastT = performance.now();
+        function drawBottomFlowerSea(now, light) {
+            const stemRGB = light ? '25, 30, 40' : '200, 220, 240';
+            const layerWidths = [0.9, 1.25, 1.6];
+            const layerAlphas = [0.14, 0.21, 0.28];
 
-        function loop(now) {
-            var dt = Math.min((now - lastT) / 1000, 0.1);
-            lastT = now;
+            // Compute swaying tip coordinates driven by traveling wind gust wave
+            for (let i = 0; i < btmFlowers.length; i++) {
+                const f = btmFlowers[i];
+                const wind = reducedMotion ? 0 : sampleWind(f.x, now);
+                const local = reducedMotion ? 0 : Math.sin(now * f.localSpd + f.localPh) * 0.25;
+                const sway = wind + local;
+                f.sway = sway;
+                f.tx = f.x + sway * f.st * 0.2;
+                f.ty = H + 2 - f.st;
+            }
+
+            // 1) Batched stems by depth layer (3 draw calls total instead of ~120)
+            for (let li = 0; li < 3; li++) {
+                ctx.beginPath();
+                ctx.strokeStyle = `rgba(${stemRGB}, ${layerAlphas[li]})`;
+                ctx.lineWidth = layerWidths[li];
+                for (let i = 0; i < btmFlowers.length; i++) {
+                    const f = btmFlowers[i];
+                    if (f.li !== li) continue;
+                    const cxMid = f.x + f.sway * f.st * 0.06;
+                    const cyMid = H + 2 - f.st * 0.5;
+                    ctx.moveTo(f.x, H + 2);
+                    ctx.quadraticCurveTo(cxMid, cyMid, f.tx, f.ty);
+                }
+                ctx.stroke();
+            }
+
+            // 2) Flower heads via cached sprites
+            for (let i = 0; i < btmFlowers.length; i++) {
+                const f = btmFlowers[i];
+                const sprite = groundFlowerSprites[f.pet];
+                if (!sprite) continue;
+                const scale = f.sz / 30;
+                ctx.save();
+                ctx.translate(f.tx, f.ty);
+                ctx.rotate(f.sway * 0.18);
+                ctx.globalAlpha = f.op;
+                ctx.drawImage(
+                    sprite.canvas,
+                    -sprite.cx * scale,
+                    -sprite.cy * scale,
+                    sprite.canvas.width * scale,
+                    sprite.canvas.height * scale
+                );
+                ctx.restore();
+            }
+        }
+
+        function drawMistDots(now, dt, light) {
+            if (mistDots.length === 0) return;
+            const mistRGB = light ? '37, 99, 235' : '180, 222, 255';
+            ctx.fillStyle = `rgba(${mistRGB}, 1)`;
+            for (let i = 0; i < mistDots.length; i++) {
+                const m = mistDots[i];
+                if (dt > 0) {
+                    m.x += m.drift * dt;
+                    if (m.x < -10) m.x = W + 10;
+                    if (m.x > W + 10) m.x = -10;
+                }
+                const alpha = 0.08 + 0.16 * (0.5 + 0.5 * Math.sin(now * m.spd + m.ph));
+                ctx.globalAlpha = alpha;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function renderFrame(now, dt) {
             ctx.clearRect(0, 0, W, H);
-
-            var light = isLight();
+            const light = isLight();
             rebuildSprites(light);
 
-            var rainRGB = light ? '20,25,35' : '235,245,255';
+            if (dt > 0) {
+                const pFollow = 1 - Math.exp(-5.5 * dt);
+                parallaxX += (targetParallaxX - parallaxX) * pFollow;
+                parallaxY += (targetParallaxY - parallaxY) * pFollow;
+            }
 
-            // 1) Background blossoms (sprite-based)
-            for (var i = 0; i < bgFlowers.length; i++) {
+            const rainRGB = light ? '20, 25, 35' : '235, 245, 255';
+
+            // 1) Parallax background blossoms
+            for (let i = 0; i < bgFlowers.length; i++) {
                 drawBgBlossom(bgFlowers[i], now);
             }
 
-            // 2) Rain — batched by opacity groups
-            var rainGroups = {};
-            for (var i = 0; i < drops.length; i++) {
-                var d = drops[i];
-                d.y += d.spd * dt;
-                d.x += d.sl * d.spd * dt * 0.18;
-                if (d.y > H) { d.y = -20 - Math.random() * 40; d.x = Math.random() * W; }
-                var opKey = (d.op * 10 | 0);
+            // 2) Batched slant rain
+            const rainGroups = {};
+            for (let i = 0; i < drops.length; i++) {
+                const d = drops[i];
+                if (dt > 0) {
+                    d.y += d.spd * dt;
+                    d.x += d.sl * d.spd * dt * 0.18;
+                    if (d.y > H) {
+                        d.y = -20 - Math.random() * 40;
+                        d.x = Math.random() * W;
+                    }
+                }
+                const opKey = (d.op * 10) | 0;
                 if (!rainGroups[opKey]) rainGroups[opKey] = { op: d.op, items: [] };
                 rainGroups[opKey].items.push(d);
             }
+
             ctx.lineWidth = 1;
-            for (var key in rainGroups) {
-                var g = rainGroups[key];
-                ctx.strokeStyle = 'rgba(' + rainRGB + ',' + g.op + ')';
+            for (const key in rainGroups) {
+                const g = rainGroups[key];
+                ctx.strokeStyle = `rgba(${rainRGB}, ${g.op.toFixed(3)})`;
                 ctx.beginPath();
-                for (var j = 0; j < g.items.length; j++) {
-                    var d = g.items[j];
+                for (let j = 0; j < g.items.length; j++) {
+                    const d = g.items[j];
                     ctx.moveTo(d.x, d.y);
                     ctx.lineTo(d.x + d.sl * 4, d.y + d.len);
                 }
                 ctx.stroke();
             }
 
-            // 3) Bottom flower sea (sprite-based)
-            for (var i = 0; i < btmFlowers.length; i++) {
-                drawGroundFlower(btmFlowers[i], now, light);
-            }
+            // 3) Drifting 3D-tumbling petals
+            drawDriftingPetals(now, dt);
 
+            // 4) Ambient rain-mist glimmer near ground
+            drawMistDots(now, dt, light);
+
+            // 5) Traveling-wind bottom flower sea
+            drawBottomFlowerSea(now, light);
+        }
+
+        let lastT = performance.now();
+        function loop(now) {
+            if (destroyed) return;
+            const dt = Math.min((now - lastT) / 1000, 0.08);
+            lastT = now;
+            renderFrame(now, dt);
             animId = requestAnimationFrame(loop);
         }
 
-        resize();
-        animId = requestAnimationFrame(loop);
+        function onMouseMove(e) {
+            if (W <= 0 || H <= 0) return;
+            const nx = (e.clientX / W - 0.5) * 2;
+            const ny = (e.clientY / H - 0.5) * 2;
+            targetParallaxX = -nx * 14;
+            targetParallaxY = -ny * 10;
+        }
 
-        window.addEventListener('resize', resize);
-        window.addEventListener('theme-change-ready', function() {
-            cachedTheme = null; // force sprite rebuild on theme change
-        });
+        function onMouseLeave() {
+            targetParallaxX = 0;
+            targetParallaxY = 0;
+        }
 
-        // Pause when tab is hidden
-        document.addEventListener('visibilitychange', function() {
+        function onResize() {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 120);
+        }
+
+        function onThemeChange() {
+            cachedTheme = null;
+            if (reducedMotion && !destroyed) renderFrame(performance.now(), 0);
+        }
+
+        function onVisibilityChange() {
+            if (destroyed || reducedMotion) return;
             if (document.hidden) {
-                if (animId) { cancelAnimationFrame(animId); animId = null; }
-            } else {
-                if (!animId) { lastT = performance.now(); animId = requestAnimationFrame(loop); }
+                if (animId !== null) {
+                    cancelAnimationFrame(animId);
+                    animId = null;
+                }
+            } else if (animId === null) {
+                lastT = performance.now();
+                animId = requestAnimationFrame(loop);
             }
-        });
+        }
 
-        // Swup cleanup: remove canvas from body & stop animation loop
-        if (window.swup && window.swup.hooks) {
-            window.swup.hooks.before('content:replace', function() {
-                if (animId) { cancelAnimationFrame(animId); animId = null; }
-                const memCvs = document.getElementById('flcl-memorial-canvas');
-                if (memCvs) memCvs.remove();
-            });
+        function cleanup() {
+            if (destroyed) return;
+            destroyed = true;
+            if (animId !== null) {
+                cancelAnimationFrame(animId);
+                animId = null;
+            }
+            clearTimeout(resizeTimer);
+            window.removeEventListener('resize', onResize);
+            window.removeEventListener('theme-change-ready', onThemeChange);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseleave', onMouseLeave);
+            if (cvs && cvs.parentNode) cvs.remove();
+            bgBlossomSprites = {};
+            groundFlowerSprites = {};
+            petalSprite = null;
+            drops = [];
+            btmFlowers = [];
+            bgFlowers = [];
+            petals = [];
+            mistDots = [];
+        }
+
+        window.__flclMemorialCleanup = cleanup;
+        if (typeof window.registerPageCleanup === 'function') {
+            window.registerPageCleanup(cleanup);
+        } else {
+            window.__pageCleanups = window.__pageCleanups || [];
+            window.__pageCleanups.push(cleanup);
+        }
+
+        resize();
+        window.addEventListener('resize', onResize, { passive: true });
+        window.addEventListener('theme-change-ready', onThemeChange);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        if (!reducedMotion) {
+            document.addEventListener('mousemove', onMouseMove, { passive: true });
+            document.addEventListener('mouseleave', onMouseLeave);
+            lastT = performance.now();
+            animId = requestAnimationFrame(loop);
         }
     }
 
-    window.initFLCLFeature = initFLCLMemorial;
-
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initFLCLMemorial);
+        document.addEventListener('DOMContentLoaded', initFLCLMemorial, { once: true });
     } else {
         initFLCLMemorial();
     }

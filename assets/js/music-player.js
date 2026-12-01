@@ -1,526 +1,647 @@
-(function() {
-    const originalPlaylist = [
-        { id: 1372721552, name: '又是一天', artist: 'Shanghai Qiutian' },
-        { id: 1811964999, name: '我等你们在崇明海边', artist: 'Shanghai Qiutian' },
-        { id: 1811964998, name: 'Always a Place', artist: 'Shanghai Qiutian' },
-        { id: 2086033930, name: '妳是我見過紫砂最多次的女生', artist: 'snovv' }
-    ];
-    let playlist = [...originalPlaylist];
-    let currentIndex = 0;
-    
-    // Play Modes: 0: Loop All, 1: Loop One, 2: Random
-    let playMode = 0;
-    
-    // Sidebar DOM
-    const sidebar = document.getElementById('main-sidebar');
-    const toggleBtn = document.getElementById('sidebar-toggle');
-    let isPinned = false;
-    
-    // Player DOM - Expanded
-    const coverFull = document.getElementById('ap-cover');
-    const titleEl = document.getElementById('ap-title');
-    const artistEl = document.getElementById('ap-artist');
-    const progressWrap = document.getElementById('ap-progress-wrap');
-    const progressBar = document.getElementById('ap-progress');
-    const timeCurrentEl = document.getElementById('ap-time-current');
-    const timeDurationEl = document.getElementById('ap-time-duration');
-    
-    // Player Controls
-    const btnPlay = document.getElementById('ap-play-btn');
-    const btnPrev = document.getElementById('ap-prev-btn');
-    const btnNext = document.getElementById('ap-next-btn');
-    const btnRewind = document.getElementById('ap-rewind-btn');
-    const btnForward = document.getElementById('ap-forward-btn');
-    const btnMode = document.getElementById('ap-mode-btn');
-    
-    // Lyrics DOM
-    const lyricsList = document.getElementById('ap-lyrics-list');
-    const lyricsBox = document.getElementById('ap-lyrics-box');
-    let parsedLyrics = []; // Array of { time: seconds, text: string }
-    let isUserScrolling = false;
-    let scrollTimeout;
-    
-    if (lyricsBox) {
-        lyricsBox.addEventListener('wheel', handleUserScroll, { passive: true });
-        lyricsBox.addEventListener('touchmove', handleUserScroll, { passive: true });
-    }
-    
-    function handleUserScroll() {
-        isUserScrolling = true;
-        clearTimeout(scrollTimeout);
-        scrollTimeout = setTimeout(() => {
-            isUserScrolling = false;
-        }, 3000);
-    }
-    
-    // Playlist DOM
-    const btnLyrics = document.getElementById('ap-lyrics-btn');
-    const btnPlaylist = document.getElementById('ap-playlist-btn');
-    const playlistBox = document.getElementById('ap-playlist-box');
-    const playlistList = document.getElementById('ap-playlist-list');
-    let showingList = false;
-    
-    // Player DOM - Collapsed
-    const coverSmall = document.getElementById('ap-cover-small');
-    const btnPlaySmall = document.getElementById('ap-play-btn-small');
-    const progressWrapSmall = document.getElementById('ap-progress-wrap-small');
-    const progressSmall = document.getElementById('ap-progress-small');
-    
-    // Audio
-    const audio = document.getElementById('ap-audio');
-    let isPlaying = false;
+/**
+ * Sidebar & Persistent Music Player Controller
+ * Features: race-free song loading, in-memory metadata/LRC cache, multi-timestamp LRC parser,
+ * diffed lyric highlighting, audio stream fallback, clean mobile drawer state & full ARIA sync.
+ */
+(function () {
+  const originalPlaylist = [
+    { id: 1372721552, name: '又是一天', artist: 'Shanghai Qiutian' },
+    { id: 1811964999, name: '我等你们在崇明海边', artist: 'Shanghai Qiutian' },
+    { id: 1811964998, name: 'Always a Place', artist: 'Shanghai Qiutian' },
+    { id: 2086033930, name: '妳是我見過紫砂最多次的女生', artist: 'snovv' }
+  ];
 
-    function formatTime(seconds) {
-        if (isNaN(seconds) || seconds < 0) return '00:00';
-        const m = Math.floor(seconds / 60);
-        const s = Math.floor(seconds % 60);
-        return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
-    }
+  const DEFAULT_COVER_SVG =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
+        '<rect width="120" height="120" fill="#151925"/>' +
+        '<circle cx="60" cy="60" r="46" fill="none" stroke="#4a9eda" stroke-opacity="0.32" stroke-width="2"/>' +
+        '<circle cx="60" cy="60" r="14" fill="#4a9eda" fill-opacity="0.22"/>' +
+        '<path d="M56 44v26.5a7.5 7.5 0 1 1-4-6.6V40l22-5v24.5a7.5 7.5 0 1 1-4-6.6V41.5L56 44z" fill="#79c0ff"/>' +
+      '</svg>'
+    );
 
-    // --- Sidebar Hover & Pin Logic ---
-    function setSidebarState(expand) {
-        if (!sidebar) return;
-        if (expand) {
-            sidebar.classList.remove('collapsed');
-            sidebar.classList.add('expanded');
-        } else {
-            sidebar.classList.remove('expanded');
-            sidebar.classList.add('collapsed');
-        }
-    }
+  let playlist = [...originalPlaylist];
+  let currentIndex = 0;
+  let playMode = 0; // 0: Loop All, 1: Loop One, 2: Random
 
-    function initSidebarState() {
-        if (!sidebar) return;
-        const savedPin = localStorage.getItem('sidebar-pinned');
-        if (savedPin === 'true') {
-            isPinned = true;
-            sidebar.classList.add('pinned');
-            setSidebarState(true);
-        } else {
-            isPinned = false;
-            sidebar.classList.remove('pinned');
-            setSidebarState(false);
-        }
-    }
+  const sidebar = document.getElementById('main-sidebar');
+  const toggleBtn = document.getElementById('sidebar-toggle');
+  const mobileBtn = document.getElementById('mobile-hamburger-btn');
+  const mobileOverlay = document.getElementById('sidebar-mobile-overlay');
+  let isPinned = false;
 
-    if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => {
-            isPinned = !isPinned;
-            localStorage.setItem('sidebar-pinned', isPinned ? 'true' : 'false');
-            if (isPinned) {
-                sidebar.classList.add('pinned');
-                setSidebarState(true);
-            } else {
-                sidebar.classList.remove('pinned');
-            }
-        });
-    }
+  const coverFull = document.getElementById('ap-cover');
+  const coverSmall = document.getElementById('ap-cover-small');
+  const titleEl = document.getElementById('ap-title');
+  const eqEl = document.getElementById('ap-eq');
+  const artistEl = document.getElementById('ap-artist');
+  const progressWrap = document.getElementById('ap-progress-wrap');
+  const progressBar = document.getElementById('ap-progress');
+  const progressWrapSmall = document.getElementById('ap-progress-wrap-small');
+  const progressSmall = document.getElementById('ap-progress-small');
+  const timeCurrentEl = document.getElementById('ap-time-current');
+  const timeDurationEl = document.getElementById('ap-time-duration');
 
-    if (sidebar) {
-        sidebar.addEventListener('mouseenter', () => {
-            if (!isPinned) {
-                setSidebarState(true);
-            }
-        });
+  const btnPlay = document.getElementById('ap-play-btn');
+  const btnPlaySmall = document.getElementById('ap-play-btn-small');
+  const btnPrev = document.getElementById('ap-prev-btn');
+  const btnNext = document.getElementById('ap-next-btn');
+  const btnRewind = document.getElementById('ap-rewind-btn');
+  const btnForward = document.getElementById('ap-forward-btn');
+  const btnMode = document.getElementById('ap-mode-btn');
+  const btnLyrics = document.getElementById('ap-lyrics-btn');
+  const btnPlaylist = document.getElementById('ap-playlist-btn');
 
-        sidebar.addEventListener('mouseleave', () => {
-            if (!isPinned) {
-                setSidebarState(false);
-            }
-        });
-    }
+  const lyricsList = document.getElementById('ap-lyrics-list');
+  const lyricsBox = document.getElementById('ap-lyrics-box');
+  const playlistBox = document.getElementById('ap-playlist-box');
+  const playlistList = document.getElementById('ap-playlist-list');
+  const audio = document.getElementById('ap-audio');
 
-    // --- Mobile Sidebar Logic ---
-    const mobileBtn = document.getElementById('mobile-hamburger-btn');
-    const mobileOverlay = document.getElementById('sidebar-mobile-overlay');
+  let parsedLyrics = [];
+  let lyricLineEls = [];
+  let lastActiveLyricIndex = -1;
+  let isUserScrolling = false;
+  let scrollTimeout = null;
+  let isPlaying = false;
 
-    if (mobileBtn && mobileOverlay && sidebar) {
-        mobileBtn.addEventListener('click', () => {
-            sidebar.classList.add('mobile-open');
-            mobileOverlay.classList.add('active');
-            mobileBtn.style.transform = 'scale(0)';
-            setTimeout(() => mobileBtn.style.display = 'none', 200);
-        });
+  // Request deduplication & cache
+  const API_BASE = 'https://netease-cloud-music-api-theta-three.vercel.app';
+  const songCache = new Map();
+  let loadToken = 0;
+  let activeController = null;
+  let fallbackAttemptedForId = null;
 
-        mobileOverlay.addEventListener('click', () => {
-            sidebar.classList.remove('mobile-open');
-            mobileOverlay.classList.remove('active');
-            mobileBtn.style.display = 'flex';
-            setTimeout(() => mobileBtn.style.transform = 'scale(1)', 10);
-        });
-    }
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch (_) { return null; }
+  }
+  function safeStorageSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (_) {}
+  }
 
-    // --- Audio API & Logic ---
-    const API_BASE = 'https://netease-cloud-music-api-theta-three.vercel.app';
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60);
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
 
-    async function loadSong(index) {
-        if (!audio) return;
-        if (index >= playlist.length) index = 0;
-        if (index < 0) index = playlist.length - 1;
-        const songData = playlist[index];
-        const id = songData.id;
-        currentIndex = index;
+  function setCover(url) {
+    const src = url || DEFAULT_COVER_SVG;
+    if (coverFull) coverFull.src = src;
+    if (coverSmall) coverSmall.src = src;
+  }
 
-        // Instant optimistic UI update from local metadata
-        if (titleEl) titleEl.textContent = songData.name;
-        if (artistEl) artistEl.textContent = songData.artist;
-        if (timeCurrentEl) timeCurrentEl.textContent = '00:00';
-        if (timeDurationEl) timeDurationEl.textContent = '--:--';
-        
-        parsedLyrics = [];
-        if (lyricsList) lyricsList.innerHTML = '<li class="lyric-line active">歌词同步中...</li>';
-        if (lyricsBox) lyricsBox.scrollTo(0, 0);
+  if (coverFull) {
+    coverFull.addEventListener('error', () => {
+      if (coverFull.src !== DEFAULT_COVER_SVG) coverFull.src = DEFAULT_COVER_SVG;
+    });
+  }
+  if (coverSmall) {
+    coverSmall.addEventListener('error', () => {
+      if (coverSmall.src !== DEFAULT_COVER_SVG) coverSmall.src = DEFAULT_COVER_SVG;
+    });
+  }
+  setCover(DEFAULT_COVER_SVG);
 
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 6000);
+  // --- Sidebar Hover, Pin & Mobile Drawer ---
+  function setSidebarState(expand) {
+    if (!sidebar) return;
+    sidebar.classList.toggle('expanded', expand);
+    sidebar.classList.toggle('collapsed', !expand);
+  }
 
-            const [detailRes, urlRes, lrcRes] = await Promise.allSettled([
-                fetch(`${API_BASE}/song/detail?ids=${id}`, { signal: controller.signal }),
-                fetch(`${API_BASE}/song/url?id=${id}`, { signal: controller.signal }),
-                fetch(`${API_BASE}/lyric?id=${id}`, { signal: controller.signal })
-            ]);
-            clearTimeout(timeoutId);
-            
-            // Handle Lyrics
-            if (lrcRes.status === 'fulfilled') {
-                const lrcData = await lrcRes.value.json().catch(() => null);
-                if (lrcData && lrcData.lrc && lrcData.lrc.lyric) {
-                    parseLyrics(lrcData.lrc.lyric);
-                } else {
-                    parsedLyrics = [{time: 0, text: '纯音乐或暂无歌词'}];
-                    renderLyrics();
-                }
-            } else {
-                parsedLyrics = [{time: 0, text: '纯音乐或暂无歌词'}];
-                renderLyrics();
-            }
+  function initSidebarState() {
+    if (!sidebar) return;
+    isPinned = safeStorageGet('sidebar-pinned') === 'true';
+    sidebar.classList.toggle('pinned', isPinned);
+    setSidebarState(isPinned);
+    if (toggleBtn) toggleBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+  }
 
-            // Handle Detail
-            if (detailRes.status === 'fulfilled') {
-                const detailData = await detailRes.value.json().catch(() => null);
-                if (detailData && detailData.songs && detailData.songs.length > 0) {
-                    const song = detailData.songs[0];
-                    if (titleEl) titleEl.textContent = song.name;
-                    if (artistEl) artistEl.textContent = song.ar.map(a => a.name).join(', ');
-                    if (song.al && song.al.picUrl) {
-                        const coverUrl = song.al.picUrl + '?param=120y120';
-                        if (coverFull) coverFull.src = coverUrl;
-                        if (coverSmall) coverSmall.src = coverUrl;
-                    }
-                }
-            }
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      isPinned = !isPinned;
+      safeStorageSet('sidebar-pinned', isPinned ? 'true' : 'false');
+      sidebar.classList.toggle('pinned', isPinned);
+      toggleBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+      if (isPinned) setSidebarState(true);
+    });
+  }
 
-            // Handle Audio URL with fallback
-            let audioUrl = null;
-            if (urlRes.status === 'fulfilled') {
-                const urlData = await urlRes.value.json().catch(() => null);
-                if (urlData && urlData.data && urlData.data.length > 0 && urlData.data[0].url) {
-                    audioUrl = urlData.data[0].url;
-                }
-            }
+  if (sidebar) {
+    sidebar.addEventListener('mouseenter', () => {
+      if (!isPinned) setSidebarState(true);
+    });
+    sidebar.addEventListener('mouseleave', () => {
+      if (!isPinned) setSidebarState(false);
+    });
+  }
 
-            // Fallback to static direct outer stream
-            if (!audioUrl) {
-                audioUrl = `https://music.163.com/song/media/outer/url?id=${id}.mp3`;
-            }
+  function setMobileDrawer(open) {
+    if (!sidebar || !mobileOverlay || !mobileBtn) return;
+    sidebar.classList.toggle('mobile-open', open);
+    mobileOverlay.classList.toggle('active', open);
+    mobileBtn.classList.toggle('is-hidden', open);
+    mobileBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
 
-            audio.src = audioUrl;
-            if (isPlaying) {
-                audio.play().catch(() => {
-                    isPlaying = false;
-                    updatePlayIcon();
-                });
-            }
-            preloadNextSong();
+  if (mobileBtn && mobileOverlay && sidebar) {
+    mobileBtn.addEventListener('click', () => setMobileDrawer(true));
+    mobileOverlay.addEventListener('click', () => setMobileDrawer(false));
 
-        } catch (e) {
-            console.warn('Music API request notice, using stream fallback:', e);
-            audio.src = `https://music.163.com/song/media/outer/url?id=${id}.mp3`;
-            if (isPlaying) {
-                audio.play().catch(() => {});
-            }
-        }
-        renderPlaylist();
-    }
-    
-    function preloadNextSong() {
-        let nextIndex = (currentIndex + 1) % playlist.length;
-        const nextId = playlist[nextIndex].id;
-        try {
-            fetch(`${API_BASE}/song/detail?ids=${nextId}`).catch(() => {});
-            fetch(`${API_BASE}/song/url?id=${nextId}`).catch(() => {});
-        } catch (_) {}
-    }
-
-    // --- Lyrics Parsing ---
-    function parseLyrics(lrcString) {
-        const lines = lrcString.split('\n');
-        parsedLyrics = [];
-        const timeExp = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/;
-        
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const match = timeExp.exec(line);
-            if (match) {
-                const min = parseInt(match[1]);
-                const sec = parseInt(match[2]);
-                const ms = parseInt(match[3]);
-                const time = min * 60 + sec + (ms / (match[3].length === 2 ? 100 : 1000));
-                const text = line.replace(timeExp, '').trim();
-                if (text) {
-                    parsedLyrics.push({ time, text });
-                }
-            }
-        }
-        if (parsedLyrics.length === 0) {
-            parsedLyrics = [{time: 0, text: '纯音乐，请欣赏'}];
-        }
-        renderLyrics();
-    }
-
-    function renderLyrics() {
-        if (!lyricsList) return;
-        lyricsList.innerHTML = '';
-        parsedLyrics.forEach((line) => {
-            const li = document.createElement('li');
-            li.className = 'lyric-line';
-            li.textContent = line.text;
-            li.dataset.time = line.time;
-            li.onclick = () => {
-                if (audio) {
-                    audio.currentTime = line.time;
-                    if (!isPlaying) audio.play();
-                }
-            };
-            lyricsList.appendChild(li);
-        });
-    }
-
-    function updateLyrics() {
-        if (!parsedLyrics.length || !audio || !lyricsBox || !lyricsList) return;
-        const currentTime = audio.currentTime;
-        let activeIndex = 0;
-        
-        for (let i = 0; i < parsedLyrics.length; i++) {
-            if (currentTime >= parsedLyrics[i].time) {
-                activeIndex = i;
-            } else {
-                break;
-            }
-        }
-
-        const lines = lyricsList.querySelectorAll('.lyric-line');
-        lines.forEach(l => l.classList.remove('active'));
-        if (lines[activeIndex]) {
-            lines[activeIndex].classList.add('active');
-            
-            if (!isUserScrolling) {
-                const activeLine = lines[activeIndex];
-                const offset = activeLine.offsetTop - (lyricsBox.clientHeight / 2) + (activeLine.clientHeight / 2);
-                lyricsBox.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
-            }
-        }
-    }
-
-    // --- Playlist Rendering ---
-    function renderPlaylist() {
-        if (!playlistList) return;
-        playlistList.innerHTML = '';
-        playlist.forEach((song, i) => {
-            const li = document.createElement('li');
-            li.className = 'playlist-item' + (i === currentIndex ? ' active' : '');
-            li.textContent = `${i + 1}. ${song.name} - ${song.artist}`;
-            li.onclick = () => {
-                loadSong(i).then(() => audio && audio.play());
-            };
-            playlistList.appendChild(li);
-        });
-    }
-
-    function showLyrics() {
-        showingList = false;
-        if (lyricsBox) lyricsBox.classList.remove('hidden');
-        if (playlistBox) playlistBox.classList.add('hidden');
-        if (btnLyrics) btnLyrics.style.color = 'var(--theme-blue)';
-        if (btnPlaylist) btnPlaylist.style.color = '';
-    }
-
-    function showPlaylist() {
-        showingList = true;
-        if (lyricsBox) lyricsBox.classList.add('hidden');
-        if (playlistBox) playlistBox.classList.remove('hidden');
-        if (btnPlaylist) btnPlaylist.style.color = 'var(--theme-blue)';
-        if (btnLyrics) btnLyrics.style.color = '';
-    }
-
-    // --- Play Controls ---
-    function togglePlay() {
-        if (!audio) return;
-        if (isPlaying) {
-            audio.pause();
-        } else {
-            if (!audio.getAttribute('src')) {
-                loadSong(currentIndex).then(() => audio.play());
-            } else {
-                audio.play().catch(() => {});
-            }
-        }
-    }
-
-    function nextSong() {
-        currentIndex = (currentIndex + 1) % playlist.length;
-        loadSong(currentIndex);
-        isPlaying = true;
-    }
-
-    function prevSong() {
-        currentIndex = (currentIndex - 1 + playlist.length) % playlist.length;
-        loadSong(currentIndex);
-        isPlaying = true;
-    }
-
-    function updatePlayIcon() {
-        const pauseIcon = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`;
-        const playIcon = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
-        const icon = isPlaying ? pauseIcon : playIcon;
-        if (btnPlay) btnPlay.innerHTML = icon;
-        if (btnPlaySmall) btnPlaySmall.innerHTML = icon;
-
-        if (coverFull) {
-            if (isPlaying) coverFull.classList.add('playing');
-            else coverFull.classList.remove('playing');
-        }
-        if (coverSmall) {
-            if (isPlaying) coverSmall.classList.add('playing');
-            else coverSmall.classList.remove('playing');
-        }
-    }
-
-    function shuffleArray(array) {
-        let newArray = [...array];
-        for (let i = newArray.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
-        }
-        return newArray;
-    }
-
-    function toggleMode() {
-        if (!btnMode) return;
-        const currentSongId = playlist[currentIndex].id;
-        playMode = (playMode + 1) % 3;
-        
-        if (playMode === 2) {
-            playlist = shuffleArray(originalPlaylist);
-        } else {
-            playlist = [...originalPlaylist];
-        }
-        
-        currentIndex = playlist.findIndex(s => s.id === currentSongId);
-        if (currentIndex === -1) currentIndex = 0;
-        renderPlaylist();
-        
-        // Icons: 0: Loop All, 1: Loop One, 2: Random
-        const modeIcons = [
-            `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>`,
-            `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path><text x="12" y="15" font-size="8" text-anchor="middle" fill="currentColor" stroke="none">1</text></svg>`,
-            `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>`
-        ];
-        btnMode.innerHTML = modeIcons[playMode];
-    }
-
-    if (audio) {
-        audio.addEventListener('play', () => {
-            isPlaying = true;
-            updatePlayIcon();
-        });
-
-        audio.addEventListener('pause', () => {
-            isPlaying = false;
-            updatePlayIcon();
-        });
-
-        audio.addEventListener('loadedmetadata', () => {
-            if (timeDurationEl && audio.duration) {
-                timeDurationEl.textContent = formatTime(audio.duration);
-            }
-        });
-
-        audio.addEventListener('timeupdate', () => {
-            if (!audio.duration) return;
-            const p = (audio.currentTime / audio.duration) * 100 || 0;
-            if (progressBar) progressBar.style.width = p + '%';
-            if (progressSmall) progressSmall.style.width = p + '%';
-            if (timeCurrentEl) timeCurrentEl.textContent = formatTime(audio.currentTime);
-            if (timeDurationEl && (!timeDurationEl.textContent || timeDurationEl.textContent === '--:--')) {
-                timeDurationEl.textContent = formatTime(audio.duration);
-            }
-            updateLyrics();
-        });
-
-        audio.addEventListener('ended', () => {
-            if (playMode === 1) {
-                audio.currentTime = 0;
-                audio.play();
-            } else {
-                nextSong();
-            }
-        });
-    }
-
-    function seekAudio(e) {
-        if (!audio || !audio.duration) return;
-        const rect = this.getBoundingClientRect();
-        const percent = (e.clientX - rect.left) / rect.width;
-        audio.currentTime = Math.max(0, Math.min(percent * audio.duration, audio.duration));
-    }
-    
-    if (progressWrap) progressWrap.addEventListener('click', seekAudio);
-    if (progressWrapSmall) progressWrapSmall.addEventListener('click', seekAudio);
-
-    // Control Listeners
-    const coverBtn = document.getElementById('player-cover-btn');
-    if (coverBtn) coverBtn.addEventListener('click', nextSong);
-    const coverSmallBtn = document.querySelector('.player-cover-container.small');
-    if (coverSmallBtn) coverSmallBtn.addEventListener('click', nextSong);
-
-    if (btnPlay) btnPlay.addEventListener('click', togglePlay);
-    if (btnPlaySmall) btnPlaySmall.addEventListener('click', togglePlay);
-    if (btnPrev) btnPrev.addEventListener('click', prevSong);
-    if (btnNext) btnNext.addEventListener('click', nextSong);
-    
-    if (btnRewind) {
-        btnRewind.addEventListener('click', () => {
-            if (audio) audio.currentTime = Math.max(0, audio.currentTime - 10);
-        });
-    }
-    if (btnForward) {
-        btnForward.addEventListener('click', () => {
-            if (audio) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10);
-        });
-    }
-    if (btnMode) btnMode.addEventListener('click', toggleMode);
-    if (btnLyrics) btnLyrics.addEventListener('click', showLyrics);
-    if (btnPlaylist) btnPlaylist.addEventListener('click', showPlaylist);
-
-    // Global Keyboard Shortcuts
-    window.addEventListener('keydown', (e) => {
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-        if (e.code === 'Space') {
-            e.preventDefault();
-            togglePlay();
-        } else if (e.code === 'ArrowRight' && e.shiftKey) {
-            e.preventDefault();
-            nextSong();
-        } else if (e.code === 'ArrowLeft' && e.shiftKey) {
-            e.preventDefault();
-            prevSong();
-        }
+    // Auto-close drawer on mobile when a navigation link is clicked
+    sidebar.querySelectorAll('.sidebar-nav a').forEach((link) => {
+      link.addEventListener('click', () => {
+        if (window.innerWidth <= 820) setMobileDrawer(false);
+      });
     });
 
-    // Init
-    initSidebarState();
-    showLyrics();
-    loadSong(currentIndex);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && sidebar.classList.contains('mobile-open')) {
+        setMobileDrawer(false);
+      }
+    });
+  }
+
+  // --- Lyrics Scroll Handling ---
+  function handleUserScroll() {
+    isUserScrolling = true;
+    clearTimeout(scrollTimeout);
+    scrollTimeout = setTimeout(() => {
+      isUserScrolling = false;
+    }, 3000);
+  }
+
+  if (lyricsBox) {
+    lyricsBox.addEventListener('wheel', handleUserScroll, { passive: true });
+    lyricsBox.addEventListener('touchmove', handleUserScroll, { passive: true });
+  }
+
+  // --- API Fetching with In-Memory Cache ---
+  async function fetchSongPayload(id, signal) {
+    if (songCache.has(id)) {
+      return songCache.get(id);
+    }
+
+    const [detailRes, urlRes, lrcRes] = await Promise.allSettled([
+      fetch(`${API_BASE}/song/detail?ids=${id}`, { signal }),
+      fetch(`${API_BASE}/song/url?id=${id}`, { signal }),
+      fetch(`${API_BASE}/lyric?id=${id}`, { signal })
+    ]);
+
+    const payload = {
+      name: null,
+      artist: null,
+      coverUrl: null,
+      audioUrl: null,
+      lyricText: null
+    };
+
+    if (detailRes.status === 'fulfilled' && detailRes.value.ok) {
+      const detailData = await detailRes.value.json().catch(() => null);
+      if (detailData && detailData.songs && detailData.songs.length > 0) {
+        const song = detailData.songs[0];
+        payload.name = song.name || null;
+        if (Array.isArray(song.ar) && song.ar.length > 0) {
+          payload.artist = song.ar.map((a) => a.name).join(', ');
+        }
+        if (song.al && song.al.picUrl) {
+          payload.coverUrl = song.al.picUrl.replace(/^http:\/\//i, 'https://') + '?param=120y120';
+        }
+      }
+    }
+
+    if (urlRes.status === 'fulfilled' && urlRes.value.ok) {
+      const urlData = await urlRes.value.json().catch(() => null);
+      if (urlData && urlData.data && urlData.data.length > 0 && urlData.data[0].url) {
+        payload.audioUrl = urlData.data[0].url.replace(/^http:\/\//i, 'https://');
+      }
+    }
+
+    if (lrcRes.status === 'fulfilled' && lrcRes.value.ok) {
+      const lrcData = await lrcRes.value.json().catch(() => null);
+      if (lrcData && lrcData.lrc && lrcData.lrc.lyric) {
+        payload.lyricText = lrcData.lrc.lyric;
+      }
+    }
+
+    if (payload.name || payload.audioUrl || payload.lyricText) {
+      songCache.set(id, payload);
+    }
+    return payload;
+  }
+
+  function getDirectStreamUrl(id) {
+    return `https://music.163.com/song/media/outer/url?id=${id}.mp3`;
+  }
+
+  function preloadNextSong() {
+    const nextIndex = (currentIndex + 1) % playlist.length;
+    const nextId = playlist[nextIndex].id;
+    if (songCache.has(nextId)) return;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    fetchSongPayload(nextId, ctrl.signal)
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  }
+
+  async function loadSong(index, autoPlay) {
+    if (!audio) return;
+    if (index >= playlist.length) index = 0;
+    if (index < 0) index = playlist.length - 1;
+
+    const myToken = ++loadToken;
+    if (activeController) {
+      activeController.abort();
+    }
+    activeController = new AbortController();
+    const timeoutId = setTimeout(() => activeController.abort(), 6000);
+
+    currentIndex = index;
+    const songData = playlist[index];
+    const id = songData.id;
+    fallbackAttemptedForId = null;
+
+    // Instant optimistic UI update
+    if (titleEl) titleEl.textContent = songData.name;
+    if (artistEl) artistEl.textContent = songData.artist;
+    if (timeCurrentEl) timeCurrentEl.textContent = '00:00';
+    if (timeDurationEl) timeDurationEl.textContent = '--:--';
+    if (progressBar) progressBar.style.width = '0%';
+    if (progressSmall) progressSmall.style.width = '0%';
+    if (progressWrap) progressWrap.setAttribute('aria-valuenow', '0');
+
+    parsedLyrics = [];
+    lyricLineEls = [];
+    lastActiveLyricIndex = -1;
+    if (lyricsList) lyricsList.innerHTML = '<li class="lyric-line active">歌词加载中...</li>';
+    if (lyricsBox) lyricsBox.scrollTo(0, 0);
+    renderPlaylist();
+
+    let payload = null;
+    try {
+      payload = await fetchSongPayload(id, activeController.signal);
+    } catch (_) {
+      // Fall back silently to local metadata & direct stream
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    // Ignore stale response if user switched tracks while fetching
+    if (myToken !== loadToken) return;
+
+    if (payload) {
+      if (payload.name && titleEl) titleEl.textContent = payload.name;
+      if (payload.artist && artistEl) artistEl.textContent = payload.artist;
+      setCover(payload.coverUrl || DEFAULT_COVER_SVG);
+      if (payload.lyricText) {
+        parseLyrics(payload.lyricText);
+      } else {
+        setStaticLyric('纯音乐或暂无歌词');
+      }
+    } else {
+      setCover(DEFAULT_COVER_SVG);
+      setStaticLyric('纯音乐或暂无歌词');
+    }
+
+    const audioUrl = (payload && payload.audioUrl) || getDirectStreamUrl(id);
+    audio.src = audioUrl;
+
+    if (autoPlay) {
+      try {
+        await audio.play();
+      } catch (_) {
+        isPlaying = false;
+        updatePlayIcon();
+      }
+    }
+
+    preloadNextSong();
+  }
+
+  function setStaticLyric(message) {
+    parsedLyrics = [{ time: 0, text: message }];
+    renderLyrics();
+  }
+
+  // --- Multi-Timestamp LRC Parser ---
+  function parseLyrics(lrcString) {
+    const lines = lrcString.split(/\r?\n/);
+    const result = [];
+    const timeTagGlobal = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const text = raw.replace(timeTagGlobal, '').trim();
+      if (!text) continue;
+
+      timeTagGlobal.lastIndex = 0;
+      let match;
+      while ((match = timeTagGlobal.exec(raw)) !== null) {
+        const min = parseInt(match[1], 10);
+        const sec = parseInt(match[2], 10);
+        const fracRaw = match[3] || '0';
+        const frac = parseInt(fracRaw, 10) / Math.pow(10, fracRaw.length);
+        result.push({ time: min * 60 + sec + frac, text });
+      }
+    }
+
+    result.sort((a, b) => a.time - b.time);
+    parsedLyrics = result.length > 0 ? result : [{ time: 0, text: '纯音乐，请欣赏' }];
+    renderLyrics();
+  }
+
+  function renderLyrics() {
+    if (!lyricsList) return;
+    lyricsList.innerHTML = '';
+    lyricLineEls = [];
+    lastActiveLyricIndex = -1;
+
+    const frag = document.createDocumentFragment();
+    parsedLyrics.forEach((line, idx) => {
+      const li = document.createElement('li');
+      li.className = idx === 0 ? 'lyric-line active' : 'lyric-line';
+      li.textContent = line.text;
+      li.addEventListener('click', () => {
+        if (!audio) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = Math.min(line.time, audio.duration);
+        }
+        if (!isPlaying) {
+          audio.play().catch(() => {});
+        }
+      });
+      lyricLineEls.push(li);
+      frag.appendChild(li);
+    });
+    lyricsList.appendChild(frag);
+    lastActiveLyricIndex = 0;
+  }
+
+  function updateLyrics() {
+    if (!parsedLyrics.length || !audio || !lyricsBox || !lyricLineEls.length) return;
+    const currentTime = audio.currentTime;
+    let activeIndex = 0;
+
+    for (let i = 0; i < parsedLyrics.length; i++) {
+      if (currentTime >= parsedLyrics[i].time) {
+        activeIndex = i;
+      } else {
+        break;
+      }
+    }
+
+    if (activeIndex === lastActiveLyricIndex) return;
+
+    if (lastActiveLyricIndex >= 0 && lyricLineEls[lastActiveLyricIndex]) {
+      lyricLineEls[lastActiveLyricIndex].classList.remove('active');
+    }
+    const activeEl = lyricLineEls[activeIndex];
+    if (activeEl) {
+      activeEl.classList.add('active');
+      if (!isUserScrolling) {
+        const offset = activeEl.offsetTop - lyricsBox.clientHeight / 2 + activeEl.clientHeight / 2;
+        lyricsBox.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+      }
+    }
+    lastActiveLyricIndex = activeIndex;
+  }
+
+  // --- Playlist Rendering ---
+  function renderPlaylist() {
+    if (!playlistList) return;
+    playlistList.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    playlist.forEach((song, i) => {
+      const li = document.createElement('li');
+      li.className = 'playlist-item' + (i === currentIndex ? ' active' : '');
+      li.textContent = `${i + 1}. ${song.name} - ${song.artist}`;
+      li.addEventListener('click', () => {
+        loadSong(i, true);
+      });
+      frag.appendChild(li);
+    });
+    playlistList.appendChild(frag);
+  }
+
+  function showLyrics() {
+    if (lyricsBox) lyricsBox.classList.remove('hidden');
+    if (playlistBox) playlistBox.classList.add('hidden');
+    if (btnLyrics) {
+      btnLyrics.classList.add('is-active');
+      btnLyrics.setAttribute('aria-pressed', 'true');
+    }
+    if (btnPlaylist) {
+      btnPlaylist.classList.remove('is-active');
+      btnPlaylist.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  function showPlaylist() {
+    if (lyricsBox) lyricsBox.classList.add('hidden');
+    if (playlistBox) playlistBox.classList.remove('hidden');
+    if (btnPlaylist) {
+      btnPlaylist.classList.add('is-active');
+      btnPlaylist.setAttribute('aria-pressed', 'true');
+    }
+    if (btnLyrics) {
+      btnLyrics.classList.remove('is-active');
+      btnLyrics.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  // --- Playback Controls ---
+  function togglePlay() {
+    if (!audio) return;
+    if (isPlaying) {
+      audio.pause();
+    } else if (!audio.getAttribute('src')) {
+      loadSong(currentIndex, true);
+    } else {
+      audio.play().catch(() => {});
+    }
+  }
+
+  function nextSong() {
+    const nextIdx = (currentIndex + 1) % playlist.length;
+    loadSong(nextIdx, true);
+  }
+
+  function prevSong() {
+    const prevIdx = (currentIndex - 1 + playlist.length) % playlist.length;
+    loadSong(prevIdx, true);
+  }
+
+  function updatePlayIcon() {
+    const pauseIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+    const playIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+    const icon = isPlaying ? pauseIcon : playIcon;
+    const label = isPlaying ? '暂停播放' : '开始播放';
+
+    if (btnPlay) {
+      btnPlay.innerHTML = icon;
+      btnPlay.setAttribute('aria-label', label);
+    }
+    if (btnPlaySmall) {
+      btnPlaySmall.innerHTML = icon;
+      btnPlaySmall.setAttribute('aria-label', label);
+    }
+    if (coverFull) coverFull.classList.toggle('playing', isPlaying);
+    if (coverSmall) coverSmall.classList.toggle('playing', isPlaying);
+    if (eqEl) eqEl.classList.toggle('playing', isPlaying);
+  }
+
+  function shuffleArray(array) {
+    const arr = [...array];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function toggleMode() {
+    if (!btnMode) return;
+    const currentSongId = playlist[currentIndex].id;
+    playMode = (playMode + 1) % 3;
+
+    playlist = playMode === 2 ? shuffleArray(originalPlaylist) : [...originalPlaylist];
+    currentIndex = Math.max(0, playlist.findIndex((s) => s.id === currentSongId));
+    renderPlaylist();
+
+    const modeLabels = ['播放模式：列表循环', '播放模式：单曲循环', '播放模式：随机播放'];
+    const modeIcons = [
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>',
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path><text x="12" y="15" font-size="8" text-anchor="middle" fill="currentColor" stroke="none">1</text></svg>',
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>'
+    ];
+    btnMode.innerHTML = modeIcons[playMode];
+    btnMode.setAttribute('title', modeLabels[playMode]);
+    btnMode.setAttribute('aria-label', modeLabels[playMode]);
+  }
+
+  if (audio) {
+    audio.addEventListener('play', () => {
+      isPlaying = true;
+      updatePlayIcon();
+    });
+
+    audio.addEventListener('pause', () => {
+      isPlaying = false;
+      updatePlayIcon();
+    });
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (timeDurationEl && Number.isFinite(audio.duration)) {
+        timeDurationEl.textContent = formatTime(audio.duration);
+      }
+    });
+
+    audio.addEventListener('timeupdate', () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      const pct = Math.min(100, Math.max(0, (audio.currentTime / audio.duration) * 100));
+      if (progressBar) progressBar.style.width = pct.toFixed(2) + '%';
+      if (progressSmall) progressSmall.style.width = pct.toFixed(2) + '%';
+      if (progressWrap) progressWrap.setAttribute('aria-valuenow', String(Math.round(pct)));
+      if (timeCurrentEl) timeCurrentEl.textContent = formatTime(audio.currentTime);
+      if (timeDurationEl && (!timeDurationEl.textContent || timeDurationEl.textContent === '--:--')) {
+        timeDurationEl.textContent = formatTime(audio.duration);
+      }
+      updateLyrics();
+    });
+
+    audio.addEventListener('ended', () => {
+      if (playMode === 1) {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      } else {
+        nextSong();
+      }
+    });
+
+    // Audio playback failure fallback
+    audio.addEventListener('error', () => {
+      const song = playlist[currentIndex];
+      if (!song) return;
+      const fallbackUrl = getDirectStreamUrl(song.id);
+      if (fallbackAttemptedForId !== song.id && audio.src !== fallbackUrl) {
+        fallbackAttemptedForId = song.id;
+        audio.src = fallbackUrl;
+        if (isPlaying) audio.play().catch(() => {});
+      } else {
+        isPlaying = false;
+        updatePlayIcon();
+        setStaticLyric('音频源暂不可用，可点击切歌');
+      }
+    });
+  }
+
+  function seekAudio(e) {
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const rect = this.getBoundingClientRect();
+    const percent = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = percent * audio.duration;
+  }
+
+  if (progressWrap) progressWrap.addEventListener('click', seekAudio);
+  if (progressWrapSmall) progressWrapSmall.addEventListener('click', seekAudio);
+
+  const coverBtn = document.getElementById('player-cover-btn');
+  if (coverBtn) coverBtn.addEventListener('click', nextSong);
+  const coverSmallBtn = document.getElementById('player-cover-btn-small');
+  if (coverSmallBtn) coverSmallBtn.addEventListener('click', nextSong);
+
+  if (btnPlay) btnPlay.addEventListener('click', togglePlay);
+  if (btnPlaySmall) btnPlaySmall.addEventListener('click', togglePlay);
+  if (btnPrev) btnPrev.addEventListener('click', prevSong);
+  if (btnNext) btnNext.addEventListener('click', nextSong);
+
+  if (btnRewind) {
+    btnRewind.addEventListener('click', () => {
+      if (audio) audio.currentTime = Math.max(0, audio.currentTime - 10);
+    });
+  }
+  if (btnForward) {
+    btnForward.addEventListener('click', () => {
+      if (audio && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
+      }
+    });
+  }
+  if (btnMode) btnMode.addEventListener('click', toggleMode);
+  if (btnLyrics) btnLyrics.addEventListener('click', showLyrics);
+  if (btnPlaylist) btnPlaylist.addEventListener('click', showPlaylist);
+
+  // Global Keyboard Shortcuts (respects interactive element focus & intro screen)
+  window.addEventListener('keydown', (e) => {
+    if (document.documentElement.classList.contains('intro-pending')) return;
+    const active = document.activeElement;
+    if (
+      active &&
+      (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(active.tagName) || active.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      togglePlay();
+    } else if (e.code === 'ArrowRight' && e.shiftKey) {
+      e.preventDefault();
+      nextSong();
+    } else if (e.code === 'ArrowLeft' && e.shiftKey) {
+      e.preventDefault();
+      prevSong();
+    }
+  });
+
+  // Init
+  initSidebarState();
+  showLyrics();
+  loadSong(currentIndex, false);
 })();

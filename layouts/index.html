@@ -1,30 +1,33 @@
 {{ define "main" }}
+{{- $avatarWebp := .Scratch.Get "avatarWebp" -}}
+{{- $avatarJpg := .Scratch.Get "avatarJpg" | default (.Site.Params.AvatarURL | default "/images/avatar.jpg") -}}
 <div class="page-wrapper">
     <section class="home-about">
         <div class="avatar">
-            <img src="{{ .Site.Params.AvatarURL | default "/images/avatar.jpg" }}" alt="{{ .Site.Params.AvatarAltText | default "Avatar" }}" onerror="this.src='https://ui-avatars.com/api/?name=B&background=3498db&color=fff';">
+            <picture>
+                {{- if $avatarWebp }}
+                <source srcset="{{ $avatarWebp }}" type="image/webp">
+                {{- end }}
+                <img src="{{ $avatarJpg }}" alt="{{ .Site.Params.AvatarAltText | default "Avatar" }}" width="100" height="100" fetchpriority="high" decoding="async">
+            </picture>
         </div>
         <h1>{{ .Site.Title }}</h1>
-        <div class="title-accent"></div>
-        <h2 class="subtitle">{{ .Site.Params.description }}</h2>
+        <div class="title-accent" aria-hidden="true"></div>
+        <p class="subtitle">{{ .Site.Params.description }}</p>
     </section>
 
-    <div class="home-posts">
+    <section class="home-posts" aria-label="最近作品">
         <h2 class="section-title">
             <span>最近作品</span>
-            <a href="/archives/" style="font-size: 0.8em; text-transform: none; color: var(--theme-blue); text-decoration: none; opacity: 0.85;">查看全部 &rarr;</a>
+            <a href="/archives/" class="section-more-link">查看全部 &rarr;</a>
         </h2>
         {{ range first (default 10 .Site.Params.numberPostsOnHomePage) (where .Site.RegularPages "Section" "posts") }}
-        <div class="post-item">
+        <article class="post-item">
             <a href="{{ .RelPermalink }}">{{ .Title }}</a>
-            <div class="dashed-line"></div>
-            <time>{{ .Date.Format "2006-01-02" }}</time>
-        </div>
+            <div class="dashed-line" aria-hidden="true"></div>
+            <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006-01-02" }}</time>
+        </article>
         {{ end }}
-    </div>
-
-    <footer class="home-footer">
-        <span>bluesquare © {{ now.Format "2006" }}</span>
-    </footer>
+    </section>
 </div>
 {{ end }}

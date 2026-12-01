@@ -1,0 +1,22 @@
+[Recent]
+  other = '最近作品'
+[Popular]
+  other = '热门作品'
+[error404]
+  other = '这个页面似乎不存在'
+[home]
+  other = '首页'
+[nothing]
+  other = '这里暂时还没有内容'
+[previous]
+  other = '上一篇'
+[next]
+  other = '下一篇'
+[tags]
+  other = '标签'
+[Posts]
+  other = '全部作品'
+[posts]
+  other = '全部作品'
+[categories]
+  other = '分类'

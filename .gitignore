@@ -1,0 +1,11 @@
+# Hugo build lock & generated cache
+.hugo_build.lock
+resources/
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

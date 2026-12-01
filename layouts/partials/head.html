@@ -1,82 +1,83 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a0b10">
+
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('theme-preference') === 'light') {
+                    document.documentElement.setAttribute('data-theme', 'light');
+                    var tm = document.querySelector('meta[name="theme-color"]');
+                    if (tm) tm.setAttribute('content', '#ffffff');
+                }
+            } catch (_) {}
+            try {
+                var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                if (!reduced && !sessionStorage.getItem('introPlayed')) {
+                    document.documentElement.classList.add('intro-pending');
+                }
+            } catch (_) {}
+        })();
+    </script>
+
+    {{- $pageTitle := .Title | markdownify | plainify -}}
+    {{- $fullTitle := cond (or .IsHome (eq $pageTitle "") (eq $pageTitle .Site.Title)) .Site.Title (printf "%s | %s" $pageTitle .Site.Title) -}}
+    {{- $rawDesc := .Description | default (.Summary | default .Site.Params.Description) -}}
+    {{- $description := $rawDesc | plainify | replaceRE `\s+` " " | strings.TrimSpace | truncate 160 -}}
+    {{- $ogImage := .Params.image | default (.Scratch.Get "avatarOg") -}}
+    {{- $ogImageAbs := cond (hasPrefix $ogImage "http") $ogImage (absURL $ogImage) -}}
+    {{- $siteKeywords := .Site.Params.MetaKeywords | default (slice) -}}
+    {{- $postKeywords := .Params.tags | default (slice) -}}
+    {{- $keywords := union $siteKeywords $postKeywords -}}
+    {{- $siteURL := urls.Parse .Site.BaseURL -}}
+    {{- $isPost := or (eq .Type "post") (eq .Section "posts") -}}
+
+    <title>{{ $fullTitle }}</title>
+    <meta name="description" content="{{ $description }}">
+    <meta name="keywords" content="{{ delimit $keywords ", " }}">
+
+    <meta property="og:site_name" content="{{ .Site.Title }}">
+    <meta property="og:url" content="{{ .Permalink }}">
+    <meta property="og:type" content="{{ if and .IsPage $isPost }}article{{ else }}website{{ end }}">
+    <meta property="og:title" content="{{ $fullTitle }}">
+    <meta property="og:description" content="{{ $description }}">
+    <meta property="og:image" content="{{ $ogImageAbs }}">
+    <meta property="og:image:secure_url" content="{{ $ogImageAbs }}">
+    {{- if and .IsPage $isPost (not .Date.IsZero) }}
+    <meta property="article:published_time" content="{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}">
+    {{- end }}
+
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:domain" content="{{ $siteURL.Host }}">
+    <meta name="twitter:url" content="{{ .Permalink }}">
+    <meta name="twitter:title" content="{{ $fullTitle }}">
+    <meta name="twitter:description" content="{{ $description }}">
+    <meta name="twitter:image" content="{{ $ogImageAbs }}">
+
+    <link rel="canonical" href="{{ .Permalink }}">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
 
-    <style>
-        :root {
-            --accent-color: {{ .Site.Params.AccentColor | default "#4a9eda" }};
-            --font-size: {{ .Site.Params.FontSize | default "1rem" }};
-        }
-        html, body { background-color: #0a0b10; }
-        html[data-theme="light"], html[data-theme="light"] body, body.light { background-color: #ffffff; }
-        
-        *::-webkit-scrollbar {
-            display: none !important;
-            width: 0 !important;
-            height: 0 !important;
-        }
-        * {
-            -ms-overflow-style: none !important;
-            scrollbar-width: none !important;
-        }
-    </style>
+    {{- $cssMain := resources.Get "css/main.css" | minify | resources.Fingerprint "sha256" -}}
+    <link rel="stylesheet" href="{{ $cssMain.RelPermalink }}" integrity="{{ $cssMain.Data.Integrity }}">
 
-    {{ $title := .Title | markdownify | default .Site.Title }}
-    {{ $description := ((.Description | default (.Summary | default .Content) | default .Site.Params.Description) | plainify | truncate 160) }}
-    {{ $image := .Params.image | default (.Scratch.Get "avatarImgSrc") }}
-    {{ $siteKeywords := .Site.Params.MetaKeywords | default (slice) }}
-    {{ $postKeywords := .Params.tags | default (slice) }}
-    {{ $keywords := union $siteKeywords $postKeywords }}
-
-    <!-- SEO titles & descriptions -->
-    <title>{{ $title }}</title>
-    <meta name="description" content="{{ $description }}">
-    <meta name="keywords" content='{{ delimit $keywords ", "}}'>
-
-    <meta property="og:url" content="{{ .Permalink }}">
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="{{ $title }}">
-    <meta property="og:description" content="{{ $description }}">
-    <meta property="og:image" content="{{ absURL $image }}">
-    <meta property="og:image:secure_url" content="{{ absURL $image }}">
-
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{{ $title }}">
-    <meta name="twitter:description" content="{{ $description }}">
-    <meta property="twitter:domain" content="{{ .Permalink }}">
-    <meta property="twitter:url" content="{{ .Permalink }}">
-    <meta name="twitter:image" content="{{ absURL $image }}">
-
-    <!-- SEO canonicals -->
-    <link rel="canonical" href="{{ .Permalink }}">
-
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-
-    {{ $cssNormalize := resources.Get "css/normalize.min.css" }}
-    <link rel="stylesheet" type="text/css" href="{{ $cssNormalize.RelPermalink }}" media="print">
-
-    {{ $cssMain := resources.Get "css/main.css" | minify | resources.Fingerprint "sha256" }}
-    <link rel="stylesheet" type="text/css" href="{{ $cssMain.RelPermalink }}" integrity="{{ $cssMain.Data.Integrity }}">
-
-    {{ $cssDark := resources.Get "css/dark.css" | minify | resources.Fingerprint "sha256" }}
-    <link id="dark-theme" rel="stylesheet" href="{{ $cssDark.RelPermalink }}" integrity="{{ $cssDark.Data.Integrity }}">
-
-    {{ $jsFiles := slice (resources.Get "js/feather-icons.min.js") (resources.Get "js/svg-injector.min.js") (resources.Get "js/main.js") }}
-    {{ $jsBundle := $jsFiles | resources.Concat "js/bundle.js" | minify | resources.Fingerprint "sha256" }}
-    <script src="{{ $jsBundle.RelPermalink }}" integrity="{{ $jsBundle.Data.Integrity }}"></script>
-
-    {{ range .AlternativeOutputFormats }}
+    {{- range .AlternativeOutputFormats }}
     {{ printf "<link rel=%q type=%q href=%q title=%q>" .Rel .MediaType.Type .Permalink $.Site.Title | safeHTML }}
-    {{ end }}
+    {{- end }}
 
-    <!-- Option for user to inject custom html -->
-    {{ if .Site.Params.CustomHeadHTML }}
+    {{- if .Site.Params.CustomHeadHTML }}
     {{ .Site.Params.CustomHeadHTML | safeHTML }}
-    {{ end }}
+    {{- end }}
 
-    {{ $particlesJs := resources.Get "js/particles.js" | minify | resources.Fingerprint "sha256" }}
+    {{- $appFiles := slice (resources.Get "js/vendor/swup.umd.js") (resources.Get "js/vendor/swup-head-plugin.umd.js") (resources.Get "js/main.js") -}}
+    {{- $appBundle := $appFiles | resources.Concat "js/app.js" | minify | resources.Fingerprint "sha256" -}}
+    <script defer src="{{ $appBundle.RelPermalink }}" integrity="{{ $appBundle.Data.Integrity }}"></script>
+
+    {{- $particlesJs := resources.Get "js/particles.js" | minify | resources.Fingerprint "sha256" -}}
     <script defer src="{{ $particlesJs.RelPermalink }}" integrity="{{ $particlesJs.Data.Integrity }}"></script>
 </head>

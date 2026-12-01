@@ -1,21 +1,29 @@
 <!DOCTYPE html>
 <html lang="{{ .Site.LanguageCode | default "zh-cn" }}">
-    {{- $avatarImgSrc := .Site.Params.AvatarURL -}}
-    {{- if and (isset .Site.Params "avatarURL") (not (hasPrefix $avatarImgSrc "http")) -}}
-        {{- $avatarImgSrc = (urls.JoinPath $.Site.BaseURL ($.Site.Params.AvatarURL | default "")) -}}
+    {{- $avatarFallback := .Site.Params.AvatarURL | default "/images/avatar.jpg" -}}
+    {{- $avatarWebp := "" -}}
+    {{- $avatarJpg := $avatarFallback -}}
+    {{- $avatarOg := $avatarFallback -}}
+    {{- with resources.Get "images/avatar.jpg" -}}
+        {{- $webp := .Fill "256x256 q82 webp" -}}
+        {{- $jpg := .Fill "256x256 q82 jpg" -}}
+        {{- $og := .Fill "512x512 q80 jpg" -}}
+        {{- $avatarWebp = $webp.RelPermalink -}}
+        {{- $avatarJpg = $jpg.RelPermalink -}}
+        {{- $avatarOg = $og.Permalink -}}
+    {{- else -}}
+        {{- if not (hasPrefix $avatarFallback "http") -}}
+            {{- $avatarOg = urls.JoinPath $.Site.BaseURL $avatarFallback -}}
+        {{- end -}}
     {{- end -}}
-    {{- .Scratch.Set "avatarImgSrc" $avatarImgSrc -}}
+    {{- .Scratch.Set "avatarWebp" $avatarWebp -}}
+    {{- .Scratch.Set "avatarJpg" $avatarJpg -}}
+    {{- .Scratch.Set "avatarOg" $avatarOg -}}
 
     {{- partial "head.html" . -}}
     <body>
-        <canvas id="intro-canvas" style="position:fixed;top:0;left:0;width:100%;height:100vh;z-index:99999;pointer-events:none;"></canvas>
-        <script>
-            if (!sessionStorage.getItem('introPlayed')) {
-                document.write('<style id="intro-hide-style">#swup-container, .app-sidebar, #global-theme-toggle { opacity: 0 !important; }</style>');
-            }
-        </script>
-        
-        <canvas id="particle-canvas"></canvas>
+        <canvas id="intro-canvas" aria-hidden="true"></canvas>
+        <canvas id="particle-canvas" aria-hidden="true"></canvas>
 
         {{- partial "theme-toggle.html" . -}}
         {{- partial "cursor.html" . -}}
@@ -25,11 +33,10 @@
             <main id="content">
                 {{- block "main" . }}{{- end }}
             </main>
+            {{- partial "footer.html" . -}}
         </div>
 
-        {{- partial "footer.html" . -}}
-
-        {{ $introJs := resources.Get "js/intro.js" | minify | resources.Fingerprint "sha256" }}
+        {{- $introJs := resources.Get "js/intro.js" | minify | resources.Fingerprint "sha256" -}}
         <script defer src="{{ $introJs.RelPermalink }}" integrity="{{ $introJs.Data.Integrity }}"></script>
     </body>
 </html>

@@ -1,0 +1,233 @@
+<!-- 街仔独青阳: Pure Minimalist Lone Blue Sun & Architectural Swaying Sunbeams
+     - Flat non-gradient muted cyan-blue sun peeking from top-left (no ring, no glow)
+     - Refined rhythmic flat solid sunbeams (varied bold / medium / slender shafts) with ultra-subtle swaying
+     - Clean dual-theme harmony (Dark & Light) alongside the site's ambient constellation particles -->
+<canvas id="crown-skull-canvas" aria-hidden="true"></canvas>
+
+<style>
+#crown-skull-canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 2;
+}
+</style>
+
+<script>
+(function () {
+    function initBlueSunScene() {
+        if (typeof window.__crownSerpentCleanup === 'function') {
+            window.__crownSerpentCleanup();
+            window.__crownSerpentCleanup = null;
+        }
+
+        const cvs = document.getElementById('crown-skull-canvas');
+        if (!cvs) return;
+
+        if (cvs.parentElement !== document.body) {
+            document.body.appendChild(cvs);
+        }
+
+        const ctx = cvs.getContext('2d');
+        if (!ctx) return;
+
+        const reducedMotion =
+            window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        let W = 0, H = 0, dpr = 1;
+        let destroyed = false;
+        let animId = null;
+        let resizeRaf = null;
+
+        function isLight() {
+            return (
+                document.body.classList.contains('light') ||
+                document.documentElement.getAttribute('data-theme') === 'light'
+            );
+        }
+
+        // Saturated flat theme-blue palette aligned with --theme-blue (#4a9eda dark / #2563eb light)
+        function getPalette(light) {
+            if (light) {
+                return {
+                    sunFill: '#2563eb',
+                    rayRgb: '37, 99, 235',
+                    alphaScale: 0.72
+                };
+            }
+            return {
+                sunFill: '#4a9eda',
+                rayRgb: '74, 158, 218',
+                alphaScale: 1.15
+            };
+        }
+
+        // Curated architectural ray composition:
+        // Rhythmic alternation of commanding primary shafts, balanced medium beams,
+        // and crisp slender light slivers — pure flat solid fills with organic inertia sway.
+        const RAYS = [
+            // { angleDeg, halfNearDeg, halfFarDeg, baseAlpha, swayAmpDeg, swaySpeed, phase }
+            { angle: 3.2,  near: 1.25, far: 2.35, alpha: 0.21, amp: 0.42, speed: 0.00046, phase: 0.2 },
+            { angle: 12.8, near: 2.15, far: 4.10, alpha: 0.27, amp: 0.36, speed: 0.00038, phase: 1.1 },
+            { angle: 21.4, near: 0.62, far: 1.18, alpha: 0.15, amp: 0.62, speed: 0.00058, phase: 2.3 },
+            { angle: 29.6, near: 1.75, far: 3.30, alpha: 0.23, amp: 0.44, speed: 0.00042, phase: 3.1 },
+            { angle: 40.8, near: 2.35, far: 4.45, alpha: 0.28, amp: 0.34, speed: 0.00036, phase: 4.0 },
+            { angle: 50.2, near: 0.72, far: 1.38, alpha: 0.16, amp: 0.58, speed: 0.00055, phase: 5.1 },
+            { angle: 59.0, near: 1.95, far: 3.65, alpha: 0.24, amp: 0.40, speed: 0.00041, phase: 0.8 },
+            { angle: 70.6, near: 2.20, far: 4.15, alpha: 0.26, amp: 0.37, speed: 0.00039, phase: 1.9 },
+            { angle: 81.2, near: 1.05, far: 2.05, alpha: 0.18, amp: 0.50, speed: 0.00050, phase: 3.5 },
+            { angle: 89.2, near: 1.45, far: 2.75, alpha: 0.21, amp: 0.42, speed: 0.00044, phase: 4.7 }
+        ];
+
+        const DEG = Math.PI / 180;
+
+        function renderFrame(now) {
+            if (destroyed) return;
+            if (W !== window.innerWidth || H !== window.innerHeight) {
+                resize();
+                return;
+            }
+
+            ctx.clearRect(0, 0, W, H);
+
+            const pal = getPalette(isLight());
+
+            // Top-left lone blue sun partially tucked outside the corner (offset gracefully past desktop 80px sidebar)
+            const isDesktop = W > 820;
+            const sunX = isDesktop ? 54 : -W * 0.035;
+            const sunY = -H * 0.048;
+            const sunR = Math.min(W, H) * (isDesktop ? 0.205 : 0.22);
+            const maxReach = Math.hypot(W - sunX, H - sunY) + 140;
+            const rInner = sunR * 0.68;
+
+            // Global imperceptible slow drift wave so all shafts feel part of one quiet atmosphere
+            const globalDrift = reducedMotion ? 0 : Math.sin(now * 0.00022) * 0.22;
+
+            ctx.save();
+            // 1. Flat crisp architectural sunbeams (pure flat color per beam, zero gradients)
+            for (let i = 0; i < RAYS.length; i++) {
+                const ray = RAYS[i];
+                const localSway = reducedMotion
+                    ? 0
+                    : Math.sin(now * ray.speed + ray.phase) * ray.amp +
+                      Math.sin(now * (ray.speed * 0.53) + ray.phase * 1.7) * (ray.amp * 0.32);
+
+                const centerRad = (ray.angle + globalDrift + localSway) * DEG;
+                const nearRad = ray.near * DEG;
+                const farRad = ray.far * DEG;
+
+                const breathe = reducedMotion ? 0 : Math.sin(now * 0.00042 + ray.phase) * 0.014;
+                const alpha = Math.max(0.06, (ray.alpha + breathe) * pal.alphaScale);
+
+                ctx.fillStyle = `rgba(${pal.rayRgb}, ${alpha.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.moveTo(
+                    sunX + Math.cos(centerRad - nearRad) * rInner,
+                    sunY + Math.sin(centerRad - nearRad) * rInner
+                );
+                ctx.lineTo(
+                    sunX + Math.cos(centerRad - farRad) * maxReach,
+                    sunY + Math.sin(centerRad - farRad) * maxReach
+                );
+                ctx.lineTo(
+                    sunX + Math.cos(centerRad + farRad) * maxReach,
+                    sunY + Math.sin(centerRad + farRad) * maxReach
+                );
+                ctx.lineTo(
+                    sunX + Math.cos(centerRad + nearRad) * rInner,
+                    sunY + Math.sin(centerRad + nearRad) * rInner
+                );
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // 2. Pure flat solid matte-blue sun disc (zero gradient, zero outer ring)
+            ctx.fillStyle = pal.sunFill;
+            ctx.beginPath();
+            ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function loop(now) {
+            if (destroyed) return;
+            renderFrame(now);
+            animId = requestAnimationFrame(loop);
+        }
+
+        function resize() {
+            if (destroyed) return;
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth;
+            H = window.innerHeight;
+            cvs.width = Math.round(W * dpr);
+            cvs.height = Math.round(H * dpr);
+            cvs.style.width = W + 'px';
+            cvs.style.height = H + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderFrame(performance.now());
+        }
+
+        function onResize() {
+            if (resizeRaf) cancelAnimationFrame(resizeRaf);
+            resizeRaf = requestAnimationFrame(resize);
+        }
+
+        function onThemeChange() {
+            renderFrame(performance.now());
+        }
+
+        function onVisibilityChange() {
+            if (destroyed || reducedMotion) return;
+            if (document.hidden) {
+                if (animId !== null) {
+                    cancelAnimationFrame(animId);
+                    animId = null;
+                }
+            } else if (animId === null) {
+                animId = requestAnimationFrame(loop);
+            }
+        }
+
+        function cleanup() {
+            if (destroyed) return;
+            destroyed = true;
+            if (animId !== null) {
+                cancelAnimationFrame(animId);
+                animId = null;
+            }
+            if (resizeRaf) cancelAnimationFrame(resizeRaf);
+            window.removeEventListener('resize', onResize);
+            window.removeEventListener('theme-change-ready', onThemeChange);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            if (cvs && cvs.parentNode) cvs.remove();
+        }
+
+        window.__crownSerpentCleanup = cleanup;
+        if (typeof window.registerPageCleanup === 'function') {
+            window.registerPageCleanup(cleanup);
+        } else {
+            window.__pageCleanups = window.__pageCleanups || [];
+            window.__pageCleanups.push(cleanup);
+        }
+
+        resize();
+        window.addEventListener('resize', onResize, { passive: true });
+        window.addEventListener('theme-change-ready', onThemeChange);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        if (!reducedMotion) {
+            animId = requestAnimationFrame(loop);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initBlueSunScene, { once: true });
+    } else {
+        initBlueSunScene();
+    }
+})();
+</script>

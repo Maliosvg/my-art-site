@@ -1,19 +1,18 @@
-{{ define "main"}}
-
-<div class="text-404">
-  <h1 class="error-emoji"></h1>
-  <h2>
-      404 ... {{ i18n "error404" . }} <a href="{{ .Site.BaseURL }}">{{ i18n "home" }}</a>
-  </h2>
+{{ define "main" }}
+<div class="container text-404">
+    <h1 class="error-emoji" aria-hidden="true">(·_·)</h1>
+    <p class="error-desc">404 · {{ i18n "error404" . | default "这个页面似乎不存在" }}</p>
+    <a href="/" class="error-home-link">返回{{ i18n "home" . | default "首页" }}</a>
 </div>
 <script>
-  const errorEmojiContainer = document.getElementsByClassName('error-emoji')[0];
-  const emojiArray = [
-    '\\(o_o)/', '(o^^)o', '(˚Δ˚)b', '(^-^*)', '(≥o≤)', '(^_^)b', '(·_·)',
-    '(=\'X\'=)', '(>_<)', '(;-;)', '\\(^Д^)/',
-  ];
-  const errorEmoji = emojiArray[Math.floor(Math.random() * emojiArray.length)];
-  errorEmojiContainer.appendChild(document.createTextNode(errorEmoji));
+(function () {
+    const el = document.querySelector('.error-emoji');
+    if (!el) return;
+    const emojis = [
+        '\\(o_o)/', '(o^^)o', '(˚Δ˚)b', '(^-^*)', '(≥o≤)', '(^_^)b', '(·_·)',
+        '(=\'X\'=)', '(>_<)', '(;-;)', '\\(^Д^)/'
+    ];
+    el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+})();
 </script>
-
 {{ end }}

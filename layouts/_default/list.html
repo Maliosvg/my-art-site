@@ -1,7 +1,3 @@
 {{ define "main" }}
-    {{ if eq .Type "page" }}
-        {{- partial "page.html" . -}}
-    {{ else }}
-        {{- partial "list.html" . -}}
-    {{ end }}
+    {{- partial "list.html" . -}}
 {{ end }}

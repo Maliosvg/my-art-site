@@ -1,26 +1,24 @@
 {{ define "main" }}
-<div class="container" style="padding-bottom: 120px; position: relative; z-index: 10;">
+<div class="container archives-page">
     <div class="post-header-section">
-        <h1 style="text-align: center; margin-top: 20px; font-weight: 300; letter-spacing: 0.2em; text-transform: uppercase;">全部作品</h1>
-        <div class="title-accent"></div>
-        <p class="subtitle" style="text-align: center; margin-top: 10px;">Archives</p>
+        <h1>全部作品</h1>
+        <div class="title-accent" aria-hidden="true"></div>
+        <p class="subtitle">Archives</p>
     </div>
-    <div class="post-content">
-        <div class="home-posts" style="width: 100%; max-width: 620px; margin: 0 auto;">
-            {{ range ((where .Site.RegularPages "Section" "posts").GroupByDate "2006年01月") }}
-            <h2 class="section-title" style="margin-top: 40px;">
-                <span>{{ .Key }}</span>
-                <span style="font-size: 0.85em; font-family: var(--font-mono); opacity: 0.6;">{{ len .Pages }} 篇</span>
-            </h2>
-            {{ range .Pages }}
-            <div class="post-item">
-                <a href="{{ .RelPermalink }}">{{ .Title }}</a>
-                <div class="dashed-line"></div>
-                <time>{{ .Date.Format "01-02" }}</time>
-            </div>
-            {{ end }}
-            {{ end }}
-        </div>
+    <div class="home-posts">
+        {{ range ((where .Site.RegularPages "Section" "posts").GroupByDate "2006年01月") }}
+        <h2 class="section-title">
+            <span>{{ .Key }}</span>
+            <span class="section-count">{{ len .Pages }} 篇</span>
+        </h2>
+        {{ range .Pages }}
+        <article class="post-item">
+            <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+            <div class="dashed-line" aria-hidden="true"></div>
+            <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "01-02" }}</time>
+        </article>
+        {{ end }}
+        {{ end }}
     </div>
 </div>
 {{ end }}

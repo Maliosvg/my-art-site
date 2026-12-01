@@ -1,0 +1,23 @@
+{{ define "main" }}
+<div class="container tags-list">
+    <div class="post-header-section">
+        <h1>{{ i18n .Data.Plural | default .Title }}</h1>
+        <div class="title-accent" aria-hidden="true"></div>
+    </div>
+
+    {{- if eq (len .Data.Terms) 0 }}
+        <p class="empty-state">{{ i18n "nothing" | default "这里暂时还没有内容" }}</p>
+    {{- else }}
+    <ul class="post-tags">
+        {{- range .Data.Terms.ByCount }}
+        <li class="post-tag">
+            <a href="{{ .Page.RelPermalink }}">
+                <span class="tag-name">{{ .Page.LinkTitle }}</span>
+                <span class="tag-posts-count">{{ .Count }}</span>
+            </a>
+        </li>
+        {{- end }}
+    </ul>
+    {{- end }}
+</div>
+{{ end }}

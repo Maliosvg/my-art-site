@@ -1,75 +1,72 @@
-<div class="post container">
-    <div class="post-header-section">
+<article class="post container">
+    <header class="post-header-section">
         <h1>{{ or (.Params.H1 | markdownify) (.Title | markdownify) }}</h1>
 
-        {{/* Determine whether to display the date & description based on tags */}}
+        {{- $displayDate := true -}}
+        {{- $displayDescription := true -}}
+        {{- $postTags := or .Params.Tags slice -}}
+        {{- $hiddenTags := or .Site.Params.Hidden.Tags slice -}}
+        {{- $tagsHidePostDate := or .Site.Params.Hidden.TagsPostDate slice -}}
+        {{- $tagsHidePostDescription := or .Site.Params.Hidden.TagsPostDescription slice -}}
 
-        {{ $displayDate := true }}
-	{{ $displayDescription := true }}
-	{{ $postTags := or .Params.Tags slice }}
-	{{ $hiddenTags := or .Site.Params.Hidden.Tags slice }}
-	{{ $tagsHidePostDate := or .Site.Params.Hidden.TagsPostDate slice }}
-        {{ $tagsHidePostDescription := or .Site.Params.Hidden.TagsPostDescription slice }}
+        {{- if gt ($tagsHidePostDate | intersect $postTags | len) 0 -}}
+            {{- $displayDate = false -}}
+        {{- end -}}
+        {{- if gt ($tagsHidePostDescription | intersect $postTags | len) 0 -}}
+            {{- $displayDescription = false -}}
+        {{- end -}}
 
-	{{ if gt ($tagsHidePostDate | intersect $postTags | len) 0 }}
-	  {{ $displayDate = false }}
-	{{ end }}
+        {{- if and $displayDescription .Description }}
+        <p class="post-subtitle" role="doc-subtitle">{{ .Description }}</p>
+        {{- end }}
 
-	{{ if gt ($tagsHidePostDescription | intersect $postTags | len) 0 }}
-	  {{ $displayDescription = false }}
-	{{ end }}
+        {{- if and $displayDate (not .Date.IsZero) }}
+        <p class="post-date">
+            {{- if eq .Site.Params.DisplayReadingTime true -}}
+                {{ .ReadingTime }} 分钟阅读 ·
+            {{- end -}}
+            <time datetime="{{ .Date.Format "2006-01-02" }}">{{ dateFormat (or .Site.Params.dateFormat "2006-01-02") .Date }}</time>
+            {{- if lt .Date .Lastmod }}
+                · 更新于 <time datetime="{{ .Lastmod.Format "2006-01-02" }}">{{ dateFormat (or .Site.Params.dateFormat "2006-01-02") .Lastmod }}</time>
+            {{- end -}}
+        </p>
+        {{- end }}
 
-	{{ if $displayDescription }}
-          <small role="doc-subtitle">{{ .Description }}</small>
-	{{ end }}
-
-	{{ if $displayDate }}
-          <p class="post-date">
-              {{ if (eq .Site.Params.DisplayReadingTime true) }}
-                  {{ .ReadingTime }} min read |
-              {{ end }}
-
-              {{ dateFormat (or .Site.Params.dateFormat "January 2, 2006") .Date }}
-
-              {{ if lt .Date .Lastmod }}
-                  | Updated {{ dateFormat (or .Site.Params.dateFormat "January 2, 2006") .Lastmod }}
-              {{ end }}
-          </p>
-	{{ end }}
-
+        {{- $visibleTags := slice -}}
+        {{- range $tag := $postTags -}}
+            {{- if not (in $hiddenTags $tag) -}}
+                {{- $visibleTags = $visibleTags | append $tag -}}
+            {{- end -}}
+        {{- end -}}
+        {{- if gt (len $visibleTags) 0 }}
         <ul class="post-tags">
-          {{ range $tag := $postTags }}
-           {{ if not (in $hiddenTags $tag) }}
-             <li class="post-tag"><a href="{{ "tags/" | absLangURL }}{{ . | urlize }}">{{ . }}</a></li>
-           {{ end }}
-         {{ end }}
+            {{- range $tag := $visibleTags }}
+            <li class="post-tag"><a href="{{ printf "/tags/%s/" ($tag | urlize) | relLangURL }}">#{{ $tag }}</a></li>
+            {{- end }}
         </ul>
-    </div>
+        {{- end }}
+    </header>
 
     <div class="post-content">
         {{ .Content }}
-        {{ if .Site.Config.Services.Disqus.Shortname }}
+        {{- if .Site.Config.Services.Disqus.Shortname }}
         <div class="post-comments">
             {{ template "_internal/disqus.html" . }}
         </div>
-        {{ end }}
+        {{- end }}
     </div>
 
-    <div class="prev-next">
-        {{ if (eq .Site.Params.TogglePreviousAndNextButtons true) }}
-            {{ if or .PrevInSection .NextInSection }}
-                {{ partial "prev-next.html" . }}
-            {{ end }}
-        {{ end }}
-    </div>
+    {{- if and (eq .Site.Params.TogglePreviousAndNextButtons true) (or .PrevInSection .NextInSection) }}
+        {{ partial "prev-next.html" . }}
+    {{- end }}
 
-    <!-- Back to top button -->
-    {{ if .Site.Params.ShowBackToTopButton }}
+    {{- if .Site.Params.ShowBackToTopButton }}
         {{ partial "back-to-top.html" . }}
-    {{ end }}
-    {{ if .Site.Params.CustomCommentHTML }}
+    {{- end }}
+
+    {{- if .Site.Params.CustomCommentHTML }}
     <div id="comments">
         {{ .Site.Params.CustomCommentHTML | safeHTML }}
     </div>
-    {{ end }}
-</div>
+    {{- end }}
+</article>
