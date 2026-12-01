@@ -25,7 +25,7 @@ enableRobotsTXT = true
 
   showThemeSwitcher = true
   showPostsOnHomePage = "recent"
-  numberPostsOnHomePage = 10
+  numberPostsOnHomePage = 6
   TogglePreviousAndNextButtons = true
   ShowBackToTopButton = true
 

@@ -21,7 +21,7 @@
             <span>最近作品</span>
             <a href="/archives/" class="section-more-link">查看全部 &rarr;</a>
         </h2>
-        {{ range first (default 10 .Site.Params.numberPostsOnHomePage) (where .Site.RegularPages "Section" "posts") }}
+        {{ range first (default 6 .Site.Params.numberPostsOnHomePage) ((where .Site.RegularPages "Section" "posts").ByDate.Reverse) }}
         <article class="post-item">
             <a href="{{ .RelPermalink }}">{{ .Title }}</a>
             <div class="dashed-line" aria-hidden="true"></div>

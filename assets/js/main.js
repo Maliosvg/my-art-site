@@ -359,8 +359,10 @@
       plugins.push(new window.SwupHeadPlugin({ awaitAssets: false }));
     }
 
+    const isLocalPreview = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     window.swup = new window.Swup({
       containers: ['#swup-container'],
+      cache: !isLocalPreview,
       plugins: plugins
     });
 
